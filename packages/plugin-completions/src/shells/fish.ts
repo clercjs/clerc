@@ -412,7 +412,7 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
     lines.push("    set -l args (commandline -opc)");
     lines.push("    set -l lastArg (commandline -ct)");
     lines.push(
-      `    set -l results (${bin} complete -- $args[2..-1] "$lastArg" 2> /dev/null)`,
+      `    set -l results (${fishQuote(bin)} complete -- $args[2..-1] "$lastArg" 2> /dev/null)`,
     );
     lines.push("    for line in $results[-1..1]");
     lines.push(`        if test (string trim -- $line) = ""`);

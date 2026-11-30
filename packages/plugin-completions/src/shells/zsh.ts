@@ -2,6 +2,7 @@
 import { ShellCompDirective } from "../directives";
 import type { StaticCompletionSpec } from "../spec";
 import { emitPosixCore, emitPosixHelpers } from "./posix";
+import { shQuote } from "./utils";
 
 export function renderZshScript(spec: StaticCompletionSpec): string {
   const { name, bin, fn, hasDynamic } = spec;
@@ -54,10 +55,8 @@ export function renderZshScript(spec: StaticCompletionSpec): string {
   if (hasDynamic) {
     lines.push(
       "    if (( _use_dynamic == 1 )); then",
-      '        local -a quoted_args=("${(@q)args_to_quote}")',
-      `        local requestComp="${bin} complete -- \${quoted_args[*]}"`,
       "        local out",
-      "        out=$(eval ${requestComp} 2>/dev/null)",
+      `        out=$(${shQuote(bin)} complete -- "\${args_to_quote[@]}" 2>/dev/null)`,
       "        local -a _dyn_lines",
       '        _dyn_lines=("${(@f)out}")',
       '        local lastLine="${_dyn_lines[-1]}"',

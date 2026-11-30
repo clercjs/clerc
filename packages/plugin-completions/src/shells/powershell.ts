@@ -764,7 +764,9 @@ export function renderPowerShellScript(spec: StaticCompletionSpec): string {
   if (hasDynamic) {
     lines.push("    if ($useDynamic) {");
     lines.push("        $reqArgs = @($prior.ToArray()) + @($cur)");
-    lines.push(`        $Out = & ${bin} complete '--' @reqArgs 2>$null`);
+    lines.push(
+      `        $Out = & ${psQuote(bin)} complete '--' @reqArgs 2>$null`,
+    );
     lines.push("        if (-not $Out) { return }");
     lines.push("        $OutArr = @($Out)");
     lines.push(`        [int]$Directive = $OutArr[-1].TrimStart(':')`);

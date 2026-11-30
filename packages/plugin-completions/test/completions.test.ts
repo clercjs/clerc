@@ -697,7 +697,7 @@ describe("plugin-completions v2", () => {
 
         const dynamicCalls = readFileSync(logFile, "utf8")
           .trim()
-          .split("\n")
+          .split(/\r?\n/)
           .filter(Boolean);
 
         expect(dynamicCalls).toHaveLength(4);
@@ -796,7 +796,7 @@ describe("plugin-completions v2", () => {
             { encoding: "utf8", cwd: workDir },
           );
 
-          return out.split("\n").filter(Boolean);
+          return out.split(/\r?\n/).filter(Boolean);
         }
 
         expect(runBash(["mycli", ""])).toContain("deploy");
@@ -984,19 +984,18 @@ describe("plugin-completions v2", () => {
       expect(readFileSync(zshRc, "utf8")).toBe("export EDITOR=nvim\n");
 
       const bashHome = join(dir, "bash-home");
-      const bashRc = join(bashHome, ".bashrc");
-      mkdirSync(bashHome, { recursive: true });
-      writeFileSync(bashRc, "alias ll='ls -la'\n", "utf8");
       const bashEnv = {
         HOME: bashHome,
         XDG_DATA_HOME: join(bashHome, ".local", "share"),
       };
-      const bashTerm = createMemoryTerminal({ env: bashEnv });
-
-      await app.run(["completions", "install", "bash"], { terminal: bashTerm });
       const bashPlan = resolveInstallPlan("bash", "acme", {
         env: bashEnv,
       });
+      mkdirSync(bashHome, { recursive: true });
+      writeFileSync(bashPlan.rcPath!, "alias ll='ls -la'\n", "utf8");
+      const bashTerm = createMemoryTerminal({ env: bashEnv });
+
+      await app.run(["completions", "install", "bash"], { terminal: bashTerm });
 
       expect(readFileSync(bashPlan.scriptPath, "utf8")).toContain(
         "# bash completion for acme",

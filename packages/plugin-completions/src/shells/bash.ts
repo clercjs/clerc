@@ -2,6 +2,7 @@
 import { ShellCompDirective } from "../directives";
 import type { StaticCompletionSpec } from "../spec";
 import { emitPosixCore, emitPosixHelpers } from "./posix";
+import { shQuote } from "./utils";
 
 export function renderBashScript(spec: StaticCompletionSpec): string {
   const { name, bin, fn, hasDynamic } = spec;
@@ -44,7 +45,7 @@ export function renderBashScript(spec: StaticCompletionSpec): string {
     lines.push(
       "    if (( _use_dynamic == 1 )); then",
       "        local out",
-      `        out=$(${bin} complete -- "\${req_args[@]}" 2>/dev/null)`,
+      `        out=$(${shQuote(bin)} complete -- "\${req_args[@]}" 2>/dev/null)`,
       "        directive=0",
       '        if [[ "$out" == *:* ]]; then',
       `            local _last_line="\${out##*$'\\n'}"`,
