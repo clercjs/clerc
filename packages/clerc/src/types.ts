@@ -1,8 +1,10 @@
-import type { Logger, LoggerOptions } from "@clerc/logger";
 import type { ThemeStyleMap } from "@clerc/theme";
+import type { Logger, LoggerOptions } from "@clerc/logger";
 
+import type { ArgDescriptor } from "./args";
 import type { Command } from "./command";
 import type { CommandNode, CommandTree } from "./command-tree";
+import type { ValidationError } from "./errors";
 import type { FlagDescriptor } from "./flags";
 import type { HelpSectionRenderers } from "./help/renderer";
 import type { RawInputType } from "./parser";
@@ -128,6 +130,56 @@ export interface HelpOptions {
     commandPath?: readonly string[],
   ) => string | Promise<string>;
 }
+
+export type ResolveValidationResult =
+  | { readonly ok: true; readonly value: unknown }
+  | {
+      readonly ok: false;
+      readonly message: string;
+      readonly error: ValidationError;
+    };
+
+export interface ResolveContext<TFlags = Record<string, any>> {
+  readonly model: CliModel;
+  readonly node: CommandNode;
+  readonly command: Command;
+  readonly commandPath: readonly string[];
+  readonly terminal: Terminal;
+  readonly log: Logger;
+  readonly exit: (code?: number) => never;
+  readonly raw: RawParseContext;
+  readonly flags: Partial<TFlags> & Record<string, any>;
+  readonly args: Record<string, any>;
+  readonly provided: {
+    readonly flags: ReadonlySet<string>;
+    readonly args: ReadonlySet<string>;
+  };
+  readonly descriptors: {
+    readonly flags: readonly FlagDescriptor[];
+    readonly args: readonly ArgDescriptor[];
+  };
+  readonly missing: {
+    readonly flags: readonly FlagDescriptor[];
+    readonly args: readonly ArgDescriptor[];
+  };
+  readonly validateFlag: (
+    name: string,
+    value: unknown,
+  ) => Promise<ResolveValidationResult>;
+  readonly validateArg: (
+    name: string,
+    value: unknown,
+  ) => Promise<ResolveValidationResult>;
+}
+
+export interface ResolveResult {
+  readonly flags?: Readonly<Record<string, unknown>>;
+  readonly args?: Readonly<Record<string, unknown>>;
+}
+
+export type ResolveFn<TFlags = Record<string, any>> = (
+  ctx: ResolveContext<TFlags>,
+) => ResolveResult | void | Promise<ResolveResult | void>;
 
 export interface RawParseContext {
   readonly argv: readonly string[];

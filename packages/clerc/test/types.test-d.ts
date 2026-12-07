@@ -401,4 +401,23 @@ describe("core combinator static types & discriminated union narrowing", () => {
     void new ClercError("domain failure");
     void new ClercError("auth failure", { code: "ERR_AUTH" });
   });
+
+  it("types middleware.resolve() flags and validation helpers", () => {
+    middleware({
+      flags: {
+        config: { type: String, short: "c" },
+      },
+      async resolve(ctx) {
+        expectTypeOf(ctx.flags.config).toEqualTypeOf<string | undefined>();
+        const check = await ctx.validateFlag("config", "a.json");
+        if (check.ok) {
+          expectTypeOf(check.value).toEqualTypeOf<unknown>();
+        } else {
+          expectTypeOf(check.message).toEqualTypeOf<string>();
+        }
+
+        return { flags: {}, args: {} };
+      },
+    });
+  });
 });

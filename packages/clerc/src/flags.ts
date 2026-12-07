@@ -25,13 +25,18 @@ import type {
 } from "./schema";
 import {
   convertItemList,
+  convertResolvedSingle,
   describeType,
   isStandardSchema,
   validateArraySchemaOptions,
   withArrayJsonSchema,
 } from "./schema";
 import { findClosest } from "./suggest";
-import type { CompletionOption, GroupDefinition } from "./types";
+import type {
+  CompletionOption,
+  GroupDefinition,
+  ResolveValidationResult,
+} from "./types";
 import type { IsAny, MaybeArray, Prettify } from "./utils";
 import {
   evaluateDefault,
@@ -796,64 +801,91 @@ export function compileFlagsInputs(
   };
 }
 
-async function resolveEnvValue(
+async function resolveTypedFlagValue(
   entry: CompiledFlagEntry,
-  envValue: string,
+  value: unknown,
 ): Promise<unknown> {
   switch (entry.kind) {
     case "boolean": {
-      const parsed = parseBooleanLiteral(envValue);
-      if (parsed === undefined) {
-        throw new ValidationError(entry.target, envValue, [
-          { message: INVALID_BOOL_MSG },
-        ]);
+      if (typeof value === "boolean") {
+        return value;
+      }
+      if (typeof value === "string") {
+        const parsed = parseBooleanLiteral(value);
+        if (parsed !== undefined) {
+          return parsed;
+        }
       }
 
-      return parsed;
+      throw new ValidationError(entry.target, value, [
+        { message: INVALID_BOOL_MSG },
+      ]);
     }
     case "counter": {
-      const trimmed = envValue.trim();
-      const count = trimmed === "" ? Number.NaN : Number(trimmed);
-      if (Number.isInteger(count) && count >= 0) {
-        return count;
+      if (typeof value === "boolean") {
+        return value ? 1 : 0;
       }
-      const parsedBool = parseBooleanLiteral(trimmed);
-      if (parsedBool !== undefined) {
-        return parsedBool ? 1 : 0;
+      if (typeof value === "number") {
+        if (Number.isInteger(value) && value >= 0) {
+          return value;
+        }
+
+        throw new ValidationError(entry.target, value, [
+          { message: "expected a non-negative integer or boolean" },
+        ]);
+      }
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        const count = trimmed === "" ? Number.NaN : Number(trimmed);
+        if (Number.isInteger(count) && count >= 0) {
+          return count;
+        }
+        const parsedBool = parseBooleanLiteral(trimmed);
+        if (parsedBool !== undefined) {
+          return parsedBool ? 1 : 0;
+        }
       }
 
-      throw new ValidationError(entry.target, envValue, [
+      throw new ValidationError(entry.target, value, [
         { message: "expected a non-negative integer or boolean" },
       ]);
     }
     case "array": {
-      const delimiter = entry.delimiter ?? ",";
+      if (Array.isArray(value)) {
+        return convertItemList(entry.convert, entry.target, value, entry);
+      }
+      if (typeof value === "string") {
+        const delimiter = entry.delimiter ?? ",";
+        const items =
+          value.trim() === ""
+            ? []
+            : value.split(delimiter).map((s) => s.trim());
 
-      return convertItemList(
-        entry.convert,
-        entry.target,
-        envValue.split(delimiter).map((s) => s.trim()),
-        entry,
-      );
+        return convertItemList(entry.convert, entry.target, items, entry);
+      }
+
+      throw new ValidationError(entry.target, value, [
+        { message: "expected an array or string" },
+      ]);
     }
     case "single": {
-      return entry.convert ? entry.convert(envValue, entry.target) : envValue;
+      return convertResolvedSingle(entry.convert, entry.target, value);
     }
   }
 }
 
-export async function resolveCompiledFlags(
+export interface FlagResolutionState {
+  readonly flags: Record<string, any>;
+  readonly provided: Set<string>;
+}
+
+export async function resolveExplicitFlags(
   compiled: CompiledFlags,
   rawFlags: Record<string, any>,
   explicitlyProvided: readonly string[],
   env: Readonly<Record<string, string | undefined>> = {},
-): Promise<{
-  readonly flags: Record<string, any>;
-  readonly missingRequired: string[];
-  readonly provided: Set<string>;
-}> {
+): Promise<FlagResolutionState> {
   const flags: Record<string, any> = {};
-  const missingRequired: string[] = [];
   const provided = new Set<string>(explicitlyProvided);
 
   for (const entry of compiled.entries) {
@@ -880,27 +912,89 @@ export async function resolveCompiledFlags(
     const envValue = entry.env ? env[entry.env] : undefined;
     if (envValue !== undefined && envValue !== "") {
       provided.add(name);
-      flags[name] = await resolveEnvValue(entry, envValue);
-
-      continue;
+      flags[name] = await resolveTypedFlagValue(entry, envValue);
     }
-
-    if (entry.default !== undefined) {
-      flags[name] = evaluateDefault(entry.default);
-
-      continue;
-    }
-
-    if (entry.required) {
-      missingRequired.push(name);
-
-      continue;
-    }
-
-    flags[name] = implicitDefault(kind);
   }
 
-  return { flags, missingRequired, provided };
+  return { flags, provided };
+}
+
+export async function applyResolvedFlags(
+  compiled: CompiledFlags,
+  state: FlagResolutionState,
+  patch: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  for (const [name, value] of Object.entries(patch)) {
+    if (value === undefined || state.provided.has(name)) {
+      continue;
+    }
+    const entry = compiled.byName.get(name);
+    if (!entry) {
+      continue;
+    }
+    state.flags[name] = await resolveTypedFlagValue(entry, value);
+    state.provided.add(name);
+  }
+}
+
+export function finalizeCompiledFlags(
+  compiled: CompiledFlags,
+  state: FlagResolutionState,
+): {
+  readonly flags: Record<string, any>;
+  readonly missingRequired: string[];
+  readonly provided: Set<string>;
+} {
+  const missingRequired: string[] = [];
+
+  for (const entry of compiled.entries) {
+    if (state.provided.has(entry.name)) {
+      continue;
+    }
+    if (entry.default !== undefined) {
+      state.flags[entry.name] = evaluateDefault(entry.default);
+    } else if (entry.required) {
+      missingRequired.push(entry.name);
+    } else {
+      state.flags[entry.name] = implicitDefault(entry.kind);
+    }
+  }
+
+  return {
+    flags: state.flags,
+    missingRequired,
+    provided: state.provided,
+  };
+}
+
+export async function validateFlagValue(
+  compiled: CompiledFlags,
+  name: string,
+  value: unknown,
+): Promise<ResolveValidationResult> {
+  const entry = compiled.byName.get(name);
+  if (!entry) {
+    const error = new ValidationError(formatFlagName(name), value, [
+      { message: `unknown option '${formatFlagName(name)}'` },
+    ]);
+
+    return { ok: false, message: error.issues[0].message, error };
+  }
+  try {
+    const resolved = await resolveTypedFlagValue(entry, value);
+
+    return { ok: true, value: resolved };
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      return {
+        ok: false,
+        message: err.issues[0]?.message ?? err.message,
+        error: err,
+      };
+    }
+
+    throw err;
+  }
 }
 
 export function warnFlagDeprecations(

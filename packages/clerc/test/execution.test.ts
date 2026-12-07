@@ -1000,4 +1000,162 @@ describe("Clerc execution pipeline", () => {
     expect(ttyTerm.isInputTTY).toBeTruthy();
     await expect(ttyTerm.readStdin()).resolves.toBe("");
   });
+
+  it("runs middleware.resolve() in priority order (CLI > env > resolve hooks > default) with schema validation", async () => {
+    const trace: string[] = [];
+    let captured: any;
+    let resolveCalled = 0;
+
+    const configLayer = middleware({
+      flags: { config: { type: String, short: "c" } },
+      async resolve(ctx) {
+        resolveCalled += 1;
+        trace.push(`config:${ctx.flags.config ?? "default"}`);
+
+        if (ctx.flags.config === "broken.json") {
+          return { flags: { port: 99_999 } };
+        }
+        if (ctx.flags.config === "cancel") {
+          ctx.exit(130);
+        }
+
+        // Validate candidate values via ctx.validateFlag / ctx.validateArg
+        const badPort = await ctx.validateFlag("port", 99_999);
+        const goodPort = await ctx.validateFlag("port", 8080);
+        const badEnv = await ctx.validateArg("env", "dev");
+        const goodEnv = await ctx.validateArg("env", "prod");
+
+        expect(badPort).toMatchObject({
+          ok: false,
+          message: "expected an integer between 1 and 65535",
+        });
+
+        expect(goodPort).toEqual({ ok: true, value: 8080 });
+        expect(badEnv.ok).toBeFalsy();
+        expect(goodEnv).toEqual({ ok: true, value: "prod" });
+
+        return {
+          flags: {
+            port: 8080,
+            cache: false,
+            tags: ["a", "b"],
+            unknownKey: "ignored",
+          },
+          args: {
+            env: "staging",
+            unknownArg: "ignored",
+          },
+        };
+      },
+    });
+
+    const fallbackLayer = middleware({
+      resolve(ctx) {
+        trace.push(
+          `fallback:missingFlags=${ctx.missing.flags.map((f) => f.name).join(",")}:missingArgs=${ctx.missing.args.map((a) => a.name).join(",")}`,
+        );
+
+        return {
+          flags: {
+            port: 9000, // lower priority than configLayer
+            token: "prompted-token",
+          },
+          args: {
+            env: "prod", // lower priority than configLayer
+          },
+        };
+      },
+    });
+
+    const app = createTestBaseCli({
+      help: true,
+      use: [configLayer, fallbackLayer],
+      commands: [
+        command("deploy <env>", {
+          args: {
+            env: Types.Enum("staging", "prod"),
+          },
+          flags: {
+            token: { type: String, required: true, env: "DEPLOY_TOKEN" },
+            port: {
+              type: Types.Integer({ min: 1, max: 65_535 }),
+              default: 3000,
+              env: "PORT",
+            },
+            cache: { type: Boolean, default: true },
+            tags: { type: String, multiple: true, unique: true },
+          },
+          run(ctx) {
+            captured = { args: ctx.args, flags: ctx.flags };
+          },
+        }),
+      ],
+    });
+
+    // --help and unknown flags never trigger resolve()
+    const helpTerm = createMemoryTerminal();
+    await app.run(["deploy", "--help"], { terminal: helpTerm });
+    await app.run(["deploy", "--nope"], { terminal: helpTerm });
+
+    expect(resolveCalled).toBe(0);
+
+    // Config fills env/port/cache/tags; fallback only sees token missing and cannot override config
+    const term1 = createMemoryTerminal();
+    const res1 = await app.run(["deploy"], { terminal: term1 });
+
+    expect(res1.ok).toBeTruthy();
+    expect(trace).toEqual([
+      "config:default",
+      "fallback:missingFlags=token:missingArgs=",
+    ]);
+    expect(captured).toEqual({
+      args: { env: "staging" },
+      flags: {
+        config: undefined,
+        token: "prompted-token",
+        port: 8080,
+        cache: false,
+        tags: ["a", "b"],
+      },
+    });
+
+    // CLI & env override resolve hooks
+    trace.length = 0;
+    const term2 = createMemoryTerminal({ env: { DEPLOY_TOKEN: "env-tok" } });
+    const res2 = await app.run(
+      ["deploy", "prod", "--port", "4000", "--cache"],
+      { terminal: term2 },
+    );
+
+    expect(res2.ok).toBeTruthy();
+    expect(trace).toEqual([
+      "config:default",
+      "fallback:missingFlags=:missingArgs=",
+    ]);
+    expect(captured).toEqual({
+      args: { env: "prod" },
+      flags: {
+        config: undefined,
+        token: "env-tok",
+        port: 4000,
+        cache: true,
+        tags: ["a", "b"],
+      },
+    });
+
+    // Invalid native value returned by resolve() fails with ValidationError
+    await expect(
+      app.run(["deploy", "-c", "broken.json"], {
+        terminal: term1,
+        throwOnError: true,
+      }),
+    ).rejects.toThrow(ValidationError);
+
+    // ctx.exit(130) inside resolve() exits cleanly with code 130
+    const cancelRes = await app.run(["deploy", "-c", "cancel"], {
+      terminal: term1,
+    });
+
+    expect(cancelRes).toEqual({ ok: false, exitCode: 130 });
+  });
 });

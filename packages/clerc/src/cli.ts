@@ -1,10 +1,16 @@
-import type { LoggerOptions } from "@clerc/logger";
-import { createLogger } from "@clerc/logger";
 import type { ThemeStyleMap } from "@clerc/theme";
 import { createTheme } from "@clerc/theme";
+import type { LoggerOptions } from "@clerc/logger";
+import { createLogger } from "@clerc/logger";
 
 import type { ContextualArgs, ExtractArgNames, InferCommandArgs } from "./args";
-import { executeCompiledArgs, parseCommandSpec } from "./args";
+import {
+  applyResolvedArgs,
+  finalizeCompiledArgs,
+  parseCommandSpec,
+  resolveExplicitArgs,
+  validateArgValue,
+} from "./args";
 import type { CheckInput } from "./check";
 import { validateChecks } from "./check";
 import type { Command, CommandItem, NonEmptySpec } from "./command";
@@ -28,8 +34,11 @@ import type {
   ValidateFlagsInput,
 } from "./flags";
 import {
-  resolveCompiledFlags,
+  applyResolvedFlags,
+  finalizeCompiledFlags,
+  resolveExplicitFlags,
   validateFlagConstraints,
+  validateFlagValue,
   validateMissingRequiredFlags,
   validateParsedFlags,
   warnFlagDeprecations,
@@ -426,22 +435,79 @@ export function cli(
             );
       }
 
-      const { flags, missingRequired, provided } = await resolveCompiledFlags(
+      const flagState = await resolveExplicitFlags(
         runtime.userFlags,
         parsed.flags,
         parsed.provided,
         ctx.terminal.env,
       );
+      ctx.flags = flagState.flags;
+
+      const compiledArgs = runtime.args!;
+      const argState = await resolveExplicitArgs(
+        compiledArgs,
+        parsed.positionals,
+        parsed.doubleDash,
+        ctx.terminal.env,
+      );
+      ctx.args = argState.args;
+
+      for (const mw of runtime.middlewares) {
+        if (!mw.resolve) {
+          continue;
+        }
+        const patch = await mw.resolve({
+          model: ctx.model,
+          node: match.node,
+          command: match.command,
+          commandPath: ctx.commandPath,
+          terminal: ctx.terminal,
+          log: ctx.log,
+          exit: ctx.exit,
+          raw: ctx.raw,
+          flags: flagState.flags,
+          args: argState.args,
+          provided: {
+            flags: flagState.provided,
+            args: argState.provided,
+          },
+          descriptors: {
+            flags: runtime.userFlags.entries,
+            args: compiledArgs.descriptors,
+          },
+          missing: {
+            flags: runtime.userFlags.entries.filter(
+              (entry) =>
+                entry.required &&
+                entry.default === undefined &&
+                !flagState.provided.has(entry.name),
+            ),
+            args: compiledArgs.descriptors.filter(
+              (item) => item.isRequired && !argState.provided.has(item.name),
+            ),
+          },
+          validateFlag: (name, value) =>
+            validateFlagValue(runtime.userFlags, name, value),
+          validateArg: (name, value) =>
+            validateArgValue(compiledArgs, name, value),
+        });
+        if (patch?.flags) {
+          await applyResolvedFlags(runtime.userFlags, flagState, patch.flags);
+        }
+        if (patch?.args) {
+          await applyResolvedArgs(compiledArgs, argState, patch.args);
+        }
+      }
+
+      const { flags, missingRequired, provided } = finalizeCompiledFlags(
+        runtime.userFlags,
+        flagState,
+      );
       ctx.flags = flags;
       validateMissingRequiredFlags(runtime.userFlags, missingRequired);
 
       const { args: resolvedArgs, provided: providedArgs } =
-        await executeCompiledArgs(
-          runtime.args!,
-          parsed.positionals,
-          parsed.doubleDash,
-          ctx.terminal.env,
-        );
+        finalizeCompiledArgs(compiledArgs, argState);
       ctx.args = resolvedArgs;
 
       if (runtime.constraints.length > 0) {

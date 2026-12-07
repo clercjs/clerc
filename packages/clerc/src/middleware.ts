@@ -5,7 +5,7 @@ import type {
   MergeFlagsTypes,
   ValidateFlagsInput,
 } from "./flags";
-import type { ErrorHandler, MiddlewareContext } from "./types";
+import type { ErrorHandler, MiddlewareContext, ResolveFn } from "./types";
 import type { Prettify } from "./utils";
 
 export const MIDDLEWARE_NODE: unique symbol = Symbol.for("clerc.middleware");
@@ -27,6 +27,7 @@ export interface Middleware<
   readonly [MIDDLEWARE_NODE]: true;
   readonly "use"?: readonly Middleware<any, any>[];
   readonly "flags"?: FlagsInput;
+  readonly "resolve"?: ResolveFn<any>;
   readonly "check"?: CheckInput<any, any>;
   readonly "onError"?: ErrorHandler<any, any>;
   readonly "setup"?: (ctx: MiddlewareContext<any, any>) => unknown;
@@ -74,6 +75,9 @@ export interface MiddlewareOptions<
 > {
   readonly use?: Use;
   readonly flags?: ValidateFlagsInput<F>;
+  readonly resolve?: ResolveFn<
+    MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>
+  >;
   readonly check?: CheckInput<
     Record<string, any>,
     MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>
@@ -119,6 +123,7 @@ export function middleware(
     [MIDDLEWARE_NODE]: true,
     use: input.use,
     flags: input.flags as FlagsInput | undefined,
+    resolve: input.resolve,
     check: input.check,
     onError: input.onError,
     setup: input.setup,

@@ -1,4 +1,16 @@
 export type {
+  StyleFormat,
+  Theme,
+  ThemeStyleMap,
+  ThemeToken,
+} from "@clerc/theme";
+export {
+  createTheme,
+  defaultThemeStyles,
+  detectColor,
+  detectUnicode,
+} from "@clerc/theme";
+export type {
   CreateLoggerOptions,
   LogEntry,
   LogLevel,
@@ -12,18 +24,6 @@ export type {
   TaskSpinner,
 } from "@clerc/logger";
 export { createLogger } from "@clerc/logger";
-export type {
-  StyleFormat,
-  Theme,
-  ThemeStyleMap,
-  ThemeToken,
-} from "@clerc/theme";
-export {
-  createTheme,
-  defaultThemeStyles,
-  detectColor,
-  detectUnicode,
-} from "@clerc/theme";
 export type {
   ArgCustomMeta,
   ArgDefinitionValue,
@@ -199,6 +199,10 @@ export type {
   HelpOptions,
   MiddlewareContext,
   RawParseContext,
+  ResolveContext,
+  ResolveFn,
+  ResolveResult,
+  ResolveValidationResult,
   RunOptions,
   RunResult,
   State,

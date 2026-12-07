@@ -2,6 +2,7 @@ import {
   InvalidSchemaError,
   MissingRequiredArgumentError,
   UnexpectedArgumentError,
+  ValidationError,
 } from "./errors";
 import { DOUBLE_DASH } from "./parser";
 import type {
@@ -15,12 +16,13 @@ import type {
 } from "./schema";
 import {
   convertItemList,
+  convertResolvedSingle,
   describeType,
   isStandardSchema,
   validateArraySchemaOptions,
   withArrayJsonSchema,
 } from "./schema";
-import type { CompletionOption } from "./types";
+import type { CompletionOption, ResolveValidationResult } from "./types";
 import type { CamelCase, Prettify } from "./utils";
 import { camelCase, evaluateDefault } from "./utils";
 
@@ -302,7 +304,30 @@ export function compileArgs(
   };
 }
 
-async function applyArgSlice(
+async function resolveTypedArgValue(
+  item: CompiledArgItem,
+  value: unknown,
+): Promise<unknown> {
+  if (item.isVariadic) {
+    if (Array.isArray(value)) {
+      return convertItemList(item.convert, item.token, value, item);
+    }
+    if (typeof value === "string") {
+      const items =
+        value.trim() === "" ? [] : value.split(",").map((s) => s.trim());
+
+      return convertItemList(item.convert, item.token, items, item);
+    }
+
+    throw new ValidationError(item.token, value, [
+      { message: "expected an array or string" },
+    ]);
+  }
+
+  return convertResolvedSingle(item.convert, item.token, value);
+}
+
+async function applyExplicitArgSlice(
   items: readonly CompiledArgItem[],
   values: readonly string[],
   result: Record<string, unknown>,
@@ -333,43 +358,22 @@ async function applyArgSlice(
     const envValue = item.env ? env[item.env] : undefined;
     if (envValue !== undefined && envValue !== "") {
       provided.add(item.name);
-      result[item.name] = item.isVariadic
-        ? await convertItemList(
-            item.convert,
-            item.token,
-            envValue.split(",").map((s) => s.trim()),
-            item,
-          )
-        : item.convert
-          ? await item.convert(envValue, item.token)
-          : envValue;
-
-      continue;
-    }
-
-    if (item.default !== undefined) {
-      result[item.name] = evaluateDefault(item.default);
-    } else if (item.isRequired) {
-      throw new MissingRequiredArgumentError(
-        item.rawName,
-        item.isVariadic,
-        item.env ? [`provide '${item.token}' or set ${item.env}`] : undefined,
-      );
-    } else {
-      result[item.name] = item.isVariadic ? [] : undefined;
+      result[item.name] = await resolveTypedArgValue(item, envValue);
     }
   }
 }
 
-export async function executeCompiledArgs(
+export interface ArgResolutionState {
+  readonly args: Record<string, unknown>;
+  readonly provided: Set<string>;
+}
+
+export async function resolveExplicitArgs(
   compiled: CompiledArgs,
   values: readonly string[],
   doubleDashValues: readonly string[],
   env: Readonly<Record<string, string | undefined>> = {},
-): Promise<{
-  readonly args: Record<string, unknown>;
-  readonly provided: Set<string>;
-}> {
+): Promise<ArgResolutionState> {
   const args: Record<string, unknown> = {};
   const provided = new Set<string>();
   const mainValues =
@@ -377,9 +381,9 @@ export async function executeCompiledArgs(
       ? [...values, ...doubleDashValues]
       : values;
 
-  await applyArgSlice(compiled.main, mainValues, args, provided, env);
+  await applyExplicitArgSlice(compiled.main, mainValues, args, provided, env);
   if (compiled.doubleDash.length > 0) {
-    await applyArgSlice(
+    await applyExplicitArgSlice(
       compiled.doubleDash,
       doubleDashValues,
       args,
@@ -389,4 +393,80 @@ export async function executeCompiledArgs(
   }
 
   return { args, provided };
+}
+
+export async function applyResolvedArgs(
+  compiled: CompiledArgs,
+  state: ArgResolutionState,
+  patch: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  const byName = new Map(compiled.descriptors.map((item) => [item.name, item]));
+  for (const [name, value] of Object.entries(patch)) {
+    if (value === undefined || state.provided.has(name)) {
+      continue;
+    }
+    const item = byName.get(name);
+    if (!item) {
+      continue;
+    }
+    state.args[name] = await resolveTypedArgValue(item, value);
+    state.provided.add(name);
+  }
+}
+
+export function finalizeCompiledArgs(
+  compiled: CompiledArgs,
+  state: ArgResolutionState,
+): {
+  readonly args: Record<string, unknown>;
+  readonly provided: Set<string>;
+} {
+  for (const item of compiled.descriptors) {
+    if (state.provided.has(item.name)) {
+      continue;
+    }
+    if (item.default !== undefined) {
+      state.args[item.name] = evaluateDefault(item.default);
+    } else if (item.isRequired) {
+      throw new MissingRequiredArgumentError(
+        item.rawName,
+        item.isVariadic,
+        item.env ? [`provide '${item.token}' or set ${item.env}`] : undefined,
+      );
+    } else {
+      state.args[item.name] = item.isVariadic ? [] : undefined;
+    }
+  }
+
+  return { args: state.args, provided: state.provided };
+}
+
+export async function validateArgValue(
+  compiled: CompiledArgs,
+  name: string,
+  value: unknown,
+): Promise<ResolveValidationResult> {
+  const item = compiled.descriptors.find((d) => d.name === name);
+  if (!item) {
+    const error = new ValidationError(name, value, [
+      { message: `unknown argument '${name}'` },
+    ]);
+
+    return { ok: false, message: error.issues[0].message, error };
+  }
+  try {
+    const resolved = await resolveTypedArgValue(item, value);
+
+    return { ok: true, value: resolved };
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      return {
+        ok: false,
+        message: err.issues[0]?.message ?? err.message,
+        error: err,
+      };
+    }
+
+    throw err;
+  }
 }
