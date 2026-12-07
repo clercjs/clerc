@@ -408,6 +408,7 @@ const SHELL_HARNESSES: readonly ShellHarness[] = [
 
       const line = tokensToLine(tokens);
       const commandText = [
+        "$ErrorActionPreference = 'Stop'",
         `. ${psQuote(scriptFile)}`,
         `Set-Location -LiteralPath ${psQuote(workDir)}`,
         `$line = ${psQuote(line)}`,
@@ -491,7 +492,8 @@ describe("plugin-completions cross-shell parity", () => {
 
           expect(res.ok).toBeTruthy();
 
-          const scriptFile = join(dir, `mycli.${harness.shell}`);
+          const ext = harness.shell === "powershell" ? "ps1" : harness.shell;
+          const scriptFile = join(dir, `mycli.${ext}`);
           writeFileSync(scriptFile, terminal.stdoutText(), "utf8");
           harness.checkSyntax(scriptFile);
 

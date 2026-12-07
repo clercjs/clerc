@@ -208,11 +208,14 @@ filter ${p}_escapeStringWithSpecialChars {
   if (nodesWithConflicts.length > 0) {
     const groupCases = nodesWithConflicts
       .map((node) => {
-        const grpList = node.conflictGroups
-          .map((g) => `@(${g.map(psQuote).join(", ")})`)
-          .join(", ");
+        const adds = node.conflictGroups
+          .map(
+            (g) =>
+              `                $groups.Add([string[]]@(${g.map(psQuote).join(", ")}))`,
+          )
+          .join("\n");
 
-        return `            ${node.id} { ,@(${grpList}) }`;
+        return `            ${node.id} {\n${adds}\n            }`;
       })
       .join("\n");
     lines.push(`    function Get-Conflicts([int]$nid, $usedSet, [int]$mainCnt, [int]$ddCnt) {
@@ -220,16 +223,16 @@ filter ${p}_escapeStringWithSpecialChars {
         for ($k = 0; $k -lt $mainCnt; $k++) { [void]$all.Add("m:$k") }
         for ($k = 0; $k -lt $ddCnt; $k++) { [void]$all.Add("d:$k") }
         $conf = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-        $groups = switch ($nid) {
+        $groups = [System.Collections.Generic.List[string[]]]::new()
+        switch ($nid) {
 ${groupCases}
-            default { ,@() }
         }
         foreach ($grp in $groups) {
             $hit = $false
             foreach ($m in $grp) { if ($all.Contains($m)) { $hit = $true; break } }
             if ($hit) { foreach ($m in $grp) { if (-not $all.Contains($m)) { [void]$conf.Add($m) } } }
         }
-        return $conf
+        return ,$conf
     }
 `);
   }
@@ -410,11 +413,11 @@ ${groupCases}
             $Directive = [int]$Matches[1]
             $OutArr = if ($OutArr.Count -gt 1) { $OutArr[0..($OutArr.Count - 2)] } else { @() }
         }
-        [Array]$Values = $OutArr | ForEach-Object {
-            $ItemName, $Description = ([string]$_).Split("\`t", 2)
+        [Array]$Values = @($OutArr | ForEach-Object {
+            $ItemName, $Description = ([string]$_).Split([char[]]@("\`t"), 2)
             if (-not $Description) { $Description = ' ' }
             @{ Name = "$ItemName"; Description = "$Description" }
-        }
+        })
         if ((($Directive -band ($ShellCompDirectiveFilterFileExt -bor $ShellCompDirectiveFilterDirs)) -eq 0)) {
             $Values = @($Values | Where-Object { $_.Name.StartsWith($MatchCur, [System.StringComparison]::Ordinal) })
         }
