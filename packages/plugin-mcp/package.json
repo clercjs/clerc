@@ -16,7 +16,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/clercjs/clerc.git",
-    "directory": "/"
+    "directory": "packages/plugin-mcp"
   },
   "bugs": {
     "url": "https://github.com/clercjs/clerc/issues"
@@ -41,6 +41,6 @@
     "clerc": "workspace:*"
   },
   "peerDependencies": {
-    "clerc": "*"
+    "clerc": "^2.0.0-beta.0 || ^2.0.0"
   }
 }

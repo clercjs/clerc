@@ -10,7 +10,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/clercjs/clerc.git",
-    "directory": "/"
+    "directory": "packages/test-utils"
   },
   "bugs": {
     "url": "https://github.com/clercjs/clerc/issues"
