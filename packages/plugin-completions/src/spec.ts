@@ -34,6 +34,14 @@ export interface StaticCandidate {
   readonly description: string;
 }
 
+/**
+ * Static completion IR compiled into shell scripts.
+ *
+ * Only bounded, deterministic parser rules belong in static shell code; dynamic
+ * handlers and non-trivial predicates (e.g. `complete(ctx)` or function
+ * `stopParsing`) must fall back to `kind: "dynamic"` / `stopParsing: "dynamic"`
+ * rather than expanding the shell state machines.
+ */
 export type StaticValueSpec =
   | { readonly kind: "none" }
   | {

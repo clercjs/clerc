@@ -5,12 +5,21 @@ import type {
   StaticNodeSpec,
   StaticValueSpec,
 } from "../spec";
-import { fishQuote, shortStartPattern } from "./utils";
+import {
+  collectFlagCandidates,
+  fishQuote,
+  hasPositionalValues,
+  shortStartCharPattern,
+  shortStartPattern,
+} from "./utils";
 
 const fishCandidateExpr = (item: StaticCandidate): string =>
   item.description
     ? `${fishQuote(item.value)}$_tab${fishQuote(item.description)}`
     : fishQuote(item.value);
+
+const fishBit = (expr: string, mask: number | string): string =>
+  `(math (math --scale 0 ${expr} / ${mask}) % 2)`;
 
 function emitValueBody(spec: StaticValueSpec, indent: string): string[] {
   if (spec.kind === "dynamic") {
@@ -19,19 +28,14 @@ function emitValueBody(spec: StaticValueSpec, indent: string): string[] {
   if (spec.kind === "none") {
     return [`${indent}set _val_kind none`];
   }
-  const lines = [
+
+  return [
     `${indent}set _val_kind static`,
     `${indent}set _val_dir ${spec.directive}`,
+    spec.candidates.length > 0
+      ? `${indent}set _val_items ${spec.candidates.map(fishCandidateExpr).join(" ")}`
+      : `${indent}set _val_items`,
   ];
-  if (spec.candidates.length > 0) {
-    lines.push(
-      `${indent}set _val_items ${spec.candidates.map(fishCandidateExpr).join(" ")}`,
-    );
-  } else {
-    lines.push(`${indent}set _val_items`);
-  }
-
-  return lines;
 }
 
 export function renderFishScript(spec: StaticCompletionSpec): string {
@@ -39,74 +43,53 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
   const p = `__${fn}`;
   const lines: string[] = [];
 
-  lines.push(`# fish completion for ${name} -*- shell-script -*-`);
-  lines.push("");
+  lines.push(`# fish completion for ${name} -*- shell-script -*-\n`);
 
-  lines.push(`function ${p}_transition --no-scope-shadowing`);
-  lines.push(`    set _next_node ""`);
-  lines.push(`    switch "$argv[1]:$argv[2]"`);
+  lines.push(
+    `function ${p}_transition --no-scope-shadowing\n    set _next_node ""\n    switch "$argv[1]:$argv[2]"`,
+  );
   for (const node of nodes) {
     for (const tr of node.transitions) {
       lines.push(
-        `        case ${fishQuote(`${node.id}:${tr.token}`)}`,
-        `            set _next_node ${tr.targetId}`,
-        "            return 0",
+        `        case ${fishQuote(`${node.id}:${tr.token}`)}\n            set _next_node ${tr.targetId}\n            return 0`,
       );
     }
   }
-  lines.push("    end");
-  lines.push("    return 1");
-  lines.push("end");
-  lines.push("");
+  lines.push("    end\n    return 1\nend\n");
 
-  lines.push(`function ${p}_flag_long --no-scope-shadowing`);
-  lines.push(`    switch "$argv[1]:$argv[2]"`);
+  lines.push(
+    `function ${p}_flag_long --no-scope-shadowing\n    switch "$argv[1]:$argv[2]"`,
+  );
   for (const node of nodes) {
     for (const flag of node.flags) {
       const patterns = flag.longParseNames
         .map((n) => fishQuote(`${node.id}:${n}`))
         .join(" ");
       lines.push(
-        `        case ${patterns}`,
-        `            set _fl_name ${fishQuote(flag.name)}`,
-        `            set _fl_takes ${flag.takesValue ? 1 : 0}`,
-        `            set _fl_inline ${flag.acceptsInlineValue ? 1 : 0}`,
-        "            return 0",
+        `        case ${patterns}\n            set _fl_name ${fishQuote(flag.name)}\n            set _fl_takes ${flag.takesValue ? 1 : 0}\n            set _fl_inline ${flag.acceptsInlineValue ? 1 : 0}\n            return 0`,
       );
     }
   }
-  lines.push("    end");
-  lines.push("    return 1");
-  lines.push("end");
-  lines.push("");
+  lines.push("    end\n    return 1\nend\n");
 
-  lines.push(`function ${p}_flag_short --no-scope-shadowing`);
-  lines.push(`    switch "$argv[1]:$argv[2]"`);
+  lines.push(
+    `function ${p}_flag_short --no-scope-shadowing\n    switch "$argv[1]:$argv[2]"`,
+  );
   for (const node of nodes) {
     for (const flag of node.flags) {
       if (!flag.short) {
         continue;
       }
       lines.push(
-        `        case ${fishQuote(`${node.id}:${flag.short}`)}`,
-        `            set _fl_name ${fishQuote(flag.name)}`,
-        `            set _fl_takes ${flag.takesValue ? 1 : 0}`,
-        `            set _fl_inline ${flag.acceptsInlineValue ? 1 : 0}`,
-        "            return 0",
+        `        case ${fishQuote(`${node.id}:${flag.short}`)}\n            set _fl_name ${fishQuote(flag.name)}\n            set _fl_takes ${flag.takesValue ? 1 : 0}\n            set _fl_inline ${flag.acceptsInlineValue ? 1 : 0}\n            return 0`,
       );
     }
   }
-  lines.push("    end");
-  lines.push("    return 1");
-  lines.push("end");
-  lines.push("");
+  lines.push("    end\n    return 1\nend\n");
 
-  lines.push(`function ${p}_flag_val --no-scope-shadowing`);
-  lines.push("    set _val_kind none");
-  lines.push(`    set _val_delim ""`);
-  lines.push(`    set _val_dir ${ShellCompDirective.NoFileComp}`);
-  lines.push("    set _val_items");
-  lines.push(`    switch "$argv[1]:$argv[2]"`);
+  lines.push(
+    `function ${p}_flag_val --no-scope-shadowing\n    set _val_kind none\n    set _val_delim ""\n    set _val_dir ${ShellCompDirective.NoFileComp}\n    set _val_items\n    switch "$argv[1]:$argv[2]"`,
+  );
   for (const node of nodes) {
     for (const flag of node.flags) {
       if (flag.value.kind === "none") {
@@ -119,13 +102,11 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
       lines.push(...emitValueBody(flag.value, "            "));
     }
   }
-  lines.push("    end");
-  lines.push("end");
-  lines.push("");
+  lines.push("    end\nend\n");
 
-  lines.push(`function ${p}_subcmds --no-scope-shadowing`);
-  lines.push("    set _sub_items");
-  lines.push(`    switch "$argv[1]"`);
+  lines.push(
+    `function ${p}_subcmds --no-scope-shadowing\n    set _sub_items\n    switch "$argv[1]"`,
+  );
   for (const node of nodes) {
     if (
       node.visibleSubcommands.length === 0 &&
@@ -141,32 +122,28 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
     }
     if (node.visibleAliases.length > 0) {
       lines.push(
-        `            if test "$argv[2]" = 1`,
-        `                set -a _sub_items ${node.visibleAliases.map(fishCandidateExpr).join(" ")}`,
-        "            end",
+        `            if test "$argv[2]" = 1\n                set -a _sub_items ${node.visibleAliases.map(fishCandidateExpr).join(" ")}\n            end`,
       );
     }
   }
-  lines.push("    end");
-  lines.push("end");
-  lines.push("");
+  lines.push("    end\nend\n");
 
-  lines.push(`function ${p}_emit_flags --no-scope-shadowing`);
-  lines.push(`    set -l _nid "$argv[1]"`);
-  lines.push(`    set -l _cur "$argv[2]"`);
-  lines.push("    set -l _is_dd 0");
-  lines.push("    set -l _is_short_only 0");
-  lines.push("    set -l _show_neg 0");
-  lines.push(`    if string match -q -- "--*" "$_cur"`);
-  lines.push("        set _is_dd 1");
-  lines.push(`    else if test (string length -- "$_cur") -gt 1`);
-  lines.push("        set _is_short_only 1");
-  lines.push("    end");
-  lines.push(`    if string match -q -- "--no*" "$_cur"`);
-  lines.push("        set _show_neg 1");
-  lines.push("    end");
-  lines.push("    set -l _raw");
-  lines.push(`    switch "$_nid"`);
+  lines.push(`function ${p}_emit_flags --no-scope-shadowing
+    set -l _nid "$argv[1]"
+    set -l _cur "$argv[2]"
+    set -l _is_dd 0
+    set -l _is_short_only 0
+    set -l _show_neg 0
+    if string match -q -- "--*" "$_cur"
+        set _is_dd 1
+    else if test (string length -- "$_cur") -gt 1
+        set _is_short_only 1
+    end
+    if string match -q -- "--no*" "$_cur"
+        set _show_neg 1
+    end
+    set -l _raw
+    switch "$_nid"`);
   for (const node of nodes) {
     const completable = node.flags.filter((f) => f.completable);
     if (completable.length === 0) {
@@ -175,114 +152,75 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
     lines.push(`        case ${node.id}`);
     for (const flag of completable) {
       const tokenId = fishQuote(`f:${flag.name}`);
-      const guards: string[] = [];
-      if (!flag.repeatable) {
-        guards.push(`not contains -- ${tokenId} $_used`);
-      }
-      guards.push(`not contains -- ${tokenId} $_conf`);
-      lines.push(`            if ${guards.join("; and ")}`);
-      const longItems: string[] = [
-        fishCandidateExpr({
-          value: flag.target,
-          description: flag.description,
-        }),
-        ...flag.aliases.map((alias) =>
-          fishCandidateExpr({
-            value: `--${alias}`,
-            description: flag.description,
-          }),
-        ),
+      const guards = [
+        ...(flag.repeatable ? [] : [`not contains -- ${tokenId} $_used`]),
+        `not contains -- ${tokenId} $_conf`,
       ];
-      const negExpr = flag.negatable
-        ? fishCandidateExpr({
-            value: `--no-${flag.target.slice(2)}`,
-            description: flag.description,
-          })
-        : undefined;
-      if (negExpr && flag.defaultTrue) {
-        longItems.push(negExpr);
-      }
-      lines.push("                if test $_is_short_only -eq 0");
-      lines.push(`                    set -a _raw ${longItems.join(" ")}`);
-      if (negExpr && !flag.defaultTrue) {
-        lines.push("                    if test $_show_neg -eq 1");
-        lines.push(`                        set -a _raw ${negExpr}`);
-        lines.push("                    end");
+      const { longItems, lazyNeg, shortItem } = collectFlagCandidates(flag);
+      lines.push(
+        `            if ${guards.join("; and ")}`,
+        "                if test $_is_short_only -eq 0",
+        `                    set -a _raw ${longItems.map(fishCandidateExpr).join(" ")}`,
+      );
+      if (lazyNeg) {
+        lines.push(
+          `                    if test $_show_neg -eq 1\n                        set -a _raw ${fishCandidateExpr(lazyNeg)}\n                    end`,
+        );
       }
       lines.push("                end");
-      if (flag.short) {
-        const shortExpr = fishCandidateExpr({
-          value: `-${flag.short}`,
-          description: flag.description,
-        });
-        lines.push("                if test $_is_dd -eq 0");
-        lines.push(`                    set -a _raw ${shortExpr}`);
-        lines.push("                end");
+      if (shortItem) {
+        lines.push(
+          `                if test $_is_dd -eq 0\n                    set -a _raw ${fishCandidateExpr(shortItem)}\n                end`,
+        );
       }
       lines.push("            end");
     }
   }
-  lines.push("    end");
-  lines.push("    set _out_items $_raw");
-  lines.push("end");
-  lines.push("");
+  lines.push("    end\n    set _out_items $_raw\nend\n");
 
   const nodesWithConflicts = nodes.filter((n) => n.conflictGroups.length > 0);
   if (nodesWithConflicts.length > 0) {
-    lines.push(`function ${p}_conflicts --no-scope-shadowing`);
-    lines.push("    set -l _all_used $_used");
-    lines.push("    if test $_main_cnt -gt 0");
-    lines.push("        for _k in (seq 0 (math $_main_cnt - 1))");
-    lines.push(`            set -a _all_used "m:$_k"`);
-    lines.push("        end");
-    lines.push("    end");
-    lines.push("    if test $_dd_cnt -gt 0");
-    lines.push("        for _k in (seq 0 (math $_dd_cnt - 1))");
-    lines.push(`            set -a _all_used "d:$_k"`);
-    lines.push("        end");
-    lines.push("    end");
-    lines.push(`    switch "$argv[1]"`);
+    lines.push(`function ${p}_conflicts --no-scope-shadowing
+    set -l _all_used $_used
+    if test $_main_cnt -gt 0
+        for _k in (seq 0 (math $_main_cnt - 1))
+            set -a _all_used "m:$_k"
+        end
+    end
+    if test $_dd_cnt -gt 0
+        for _k in (seq 0 (math $_dd_cnt - 1))
+            set -a _all_used "d:$_k"
+        end
+    end
+    switch "$argv[1]"`);
     for (const node of nodesWithConflicts) {
       lines.push(`        case ${node.id}`);
       for (const group of node.conflictGroups) {
-        const members = group.map(fishQuote).join(" ");
-        lines.push(
-          `            set -l _grp ${members}`,
-          "            set -l _hit 0",
-          "            for _m in $_grp",
-          `                if contains -- "$_m" $_all_used`,
-          "                    set _hit 1",
-          "                    break",
-          "                end",
-          "            end",
-          "            if test $_hit -eq 1",
-          "                for _m in $_grp",
-          `                    if not contains -- "$_m" $_all_used`,
-          `                        set -a _conf "$_m"`,
-          "                    end",
-          "                end",
-          "            end",
-        );
+        lines.push(`            set -l _grp ${group.map(fishQuote).join(" ")}
+            set -l _hit 0
+            for _m in $_grp
+                if contains -- "$_m" $_all_used
+                    set _hit 1
+                    break
+                end
+            end
+            if test $_hit -eq 1
+                for _m in $_grp
+                    if not contains -- "$_m" $_all_used
+                        set -a _conf "$_m"
+                    end
+                end
+            end`);
       }
     }
-    lines.push("    end");
-    lines.push("end");
-    lines.push("");
+    lines.push("    end\nend\n");
   }
 
-  lines.push(`function ${p}_pos_val --no-scope-shadowing`);
-  lines.push("    set _val_kind none");
-  lines.push(`    set _val_dir ${ShellCompDirective.NoFileComp}`);
-  lines.push("    set _val_items");
-  lines.push(`    switch "$argv[1]"`);
+  lines.push(
+    `function ${p}_pos_val --no-scope-shadowing\n    set _val_kind none\n    set _val_dir ${ShellCompDirective.NoFileComp}\n    set _val_items\n    switch "$argv[1]"`,
+  );
   for (const node of nodes) {
-    if (node.isBuiltinHelp || node.positionalsDisabled) {
-      continue;
-    }
-    const hasMain = node.mainArgs.some((a) => a.value.kind !== "none");
-    const hasDd = node.ddArgs.some((a) => a.value.kind !== "none");
-    const hasOverflow = node.overflowValue.kind !== "none";
-    if (!hasMain && !hasDd && !hasOverflow) {
+    if (!hasPositionalValues(node)) {
       continue;
     }
     lines.push(`        case ${node.id}`);
@@ -292,37 +230,25 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
       idxExpr: string,
       indent: string,
     ): string[] {
-      const out: string[] = [];
       if (slice.length === 0) {
-        out.push(...emitValueBody(node.overflowValue, indent));
-
-        return out;
+        return emitValueBody(node.overflowValue, indent);
       }
       const last = slice.at(-1)!;
-      out.push(`${indent}set -l _aidx ${idxExpr}`);
+      const out: string[] = [`${indent}set -l _aidx ${idxExpr}`];
       if (last.isVariadic) {
         out.push(
-          `${indent}if test $_aidx -ge ${slice.length}`,
-          `${indent}    set _aidx ${slice.length - 1}`,
-          `${indent}end`,
+          `${indent}if test $_aidx -ge ${slice.length}\n${indent}    set _aidx ${slice.length - 1}\n${indent}end`,
         );
       }
-      out.push(`${indent}if contains -- "${prefix}:$_aidx" $_conf`);
-      out.push(`${indent}    return`);
-      out.push(`${indent}end`);
-      out.push(`${indent}switch "$_aidx"`);
+      out.push(
+        `${indent}if contains -- "${prefix}:$_aidx" $_conf\n${indent}    return\n${indent}end`,
+        `${indent}switch "$_aidx"`,
+      );
       for (const [idx, arg] of slice.entries()) {
-        if (arg.value.kind === "none") {
-          out.push(
-            `${indent}    case ${idx}`,
-            `${indent}        set _val_kind none`,
-          );
-        } else {
-          out.push(
-            `${indent}    case ${idx}`,
-            ...emitValueBody(arg.value, `${indent}        `),
-          );
-        }
+        out.push(
+          `${indent}    case ${idx}`,
+          ...emitValueBody(arg.value, `${indent}        `),
+        );
       }
       if (!last.isVariadic && node.overflowValue.kind !== "none") {
         out.push(
@@ -352,735 +278,565 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
         ),
       );
     }
-    lines.push("            else");
     lines.push(
+      "            else",
       ...emitSlice(node.mainArgs, "m", "$_main_cnt", "                "),
+      "            end",
     );
-    lines.push("            end");
   }
-  lines.push("    end");
-  lines.push("end");
-  lines.push("");
+  lines.push("    end\nend\n");
 
   const digitNodes = nodes.filter((n) => n.hasDigitShort);
   const stopNodes = nodes.filter((n) => n.stopParsing !== "none");
   const helpNode = nodes.find((n) => n.isBuiltinHelp);
   const disabledNodes = nodes.filter((n) => n.positionalsDisabled);
 
-  lines.push(`function ${p}_can_consume --no-scope-shadowing`);
-  if (digitNodes.length > 0) {
-    lines.push(`    set -l _re '^(--|-[A-Za-z])'`);
-    lines.push(`    switch "$argv[1]"`);
-    for (const node of digitNodes) {
-      lines.push(
-        `        case ${node.id}`,
-        `            set _re ${fishQuote(shortStartPattern(node))}`,
-      );
+  function emitFishRegexHelper(
+    fnName: string,
+    defaultRe: string,
+    nodeRe: (node: StaticNodeSpec) => string,
+    negate: boolean,
+  ): string {
+    const prefix = negate ? "not " : "";
+    if (digitNodes.length === 0) {
+      return `function ${fnName} --no-scope-shadowing\n    ${prefix}string match -qr -- '${defaultRe}' "$argv[2]"\nend\n`;
     }
-    lines.push("    end");
-    lines.push(`    not string match -qr -- "$_re" "$argv[2]"`);
-  } else {
-    lines.push(`    not string match -qr -- '^(--|-[A-Za-z])' "$argv[2]"`);
-  }
-  lines.push("end");
-  lines.push("");
+    const cases = digitNodes
+      .map(
+        (node) =>
+          `        case ${node.id}\n            set _re ${fishQuote(nodeRe(node))}`,
+      )
+      .join("\n");
 
-  lines.push(`function ${p}_is_short_start --no-scope-shadowing`);
-  if (digitNodes.length > 0) {
-    lines.push(`    set -l _re '^[A-Za-z]'`);
-    lines.push(`    switch "$argv[1]"`);
-    for (const node of digitNodes) {
-      const digits = node.flags
-        .map((f) => f.short)
-        .filter((s): s is string => s !== undefined && s >= "0" && s <= "9")
-        .join("");
-      lines.push(
-        `        case ${node.id}`,
-        `            set _re ${fishQuote(`^[A-Za-z${digits}]`)}`,
-      );
-    }
-    lines.push("    end");
-    lines.push(`    string match -qr -- "$_re" "$argv[2]"`);
-  } else {
-    lines.push(`    string match -qr -- '^[A-Za-z]' "$argv[2]"`);
+    return `function ${fnName} --no-scope-shadowing\n    set -l _re '${defaultRe}'\n    switch "$argv[1]"\n${cases}\n    end\n    ${prefix}string match -qr -- "$_re" "$argv[2]"\nend\n`;
   }
-  lines.push("end");
-  lines.push("");
+
+  lines.push(
+    emitFishRegexHelper(
+      `${p}_can_consume`,
+      "^(--|-[A-Za-z])",
+      shortStartPattern,
+      true,
+    ),
+    emitFishRegexHelper(
+      `${p}_is_short_start`,
+      "^[A-Za-z]",
+      shortStartCharPattern,
+      false,
+    ),
+  );
 
   if (hasDynamic) {
-    lines.push(`function ${p}_dynamic`);
-    lines.push("    set -l args (commandline -opc)");
-    lines.push("    set -l lastArg (commandline -ct)");
-    lines.push(
-      `    set -l results (${fishQuote(bin)} complete -- $args[2..-1] "$lastArg" 2> /dev/null)`,
-    );
-    lines.push("    for line in $results[-1..1]");
-    lines.push(`        if test (string trim -- $line) = ""`);
-    lines.push("            set results $results[1..-2]");
-    lines.push("        else");
-    lines.push("            break");
-    lines.push("        end");
-    lines.push("    end");
-    lines.push("    set -l comps $results[1..-2]");
-    lines.push("    set -l directiveLine $results[-1]");
-    lines.push(`    set -l flagPrefix (string match -r -- '-.*=' "$lastArg")`);
-    lines.push("    for comp in $comps");
-    lines.push(`        printf "%s%s\\n" "$flagPrefix" "$comp"`);
-    lines.push("    end");
-    lines.push(`    printf "%s\\n" "$directiveLine"`);
-    lines.push("end");
-    lines.push("");
+    lines.push(`function ${p}_dynamic
+    set -l args (commandline -opc)
+    set -l lastArg (commandline -ct)
+    set -l results (${fishQuote(bin)} complete -- $args[2..-1] "$lastArg" 2> /dev/null)
+    for line in $results[-1..1]
+        if test (string trim -- $line) = ""
+            set results $results[1..-2]
+        else
+            break
+        end
+    end
+    set -l comps $results[1..-2]
+    set -l directiveLine $results[-1]
+    set -l flagPrefix (string match -r -- '-.*=' "$lastArg")
+    for comp in $comps
+        printf "%s%s\\n" "$flagPrefix" "$comp"
+    end
+    printf "%s\\n" "$directiveLine"
+end
+`);
   }
 
-  lines.push(`function ${p}_emit_filtered --no-scope-shadowing`);
-  lines.push(`    set -l _prefix "$argv[1]"`);
-  lines.push(`    set -l _cur "$argv[2]"`);
-  lines.push(`    set -l _dir "$argv[3]"`);
-  lines.push(`    set -l _skip_filter "$argv[4]"`);
-  lines.push(`    set -l _plen (string length -- "$_cur")`);
-  lines.push("    set -l _seen");
-  lines.push("    for _item in $_emit_list");
-  lines.push(`        set -l _val (string split -m 1 -- $_tab "$_item")[1]`);
-  lines.push(`        if test "$_skip_filter" -eq 0`);
-  lines.push(
-    `            if test $_plen -gt 0; and test (string sub -l $_plen -- "$_val") != "$_cur"`,
-  );
-  lines.push("                continue");
-  lines.push("            end");
-  lines.push(`            if contains -- "$_val" $_seen`);
-  lines.push("                continue");
-  lines.push("            end");
-  lines.push(`            set -a _seen "$_val"`);
-  lines.push("        end");
-  lines.push(`        printf "%s%s\\n" "$_prefix" "$_item"`);
-  lines.push("    end");
-  lines.push(`    printf ":%s\\n" "$_dir"`);
-  lines.push("end");
-  lines.push("");
+  const dynFallback = hasDynamic
+    ? `        ${p}_dynamic`
+    : `        printf ":${ShellCompDirective.NoFileComp}\\n"`;
 
-  lines.push(`function ${p}_emit_flag_val --no-scope-shadowing`);
-  lines.push(`    set -l _fprefix "$argv[1]"`);
-  lines.push(`    set -l _vcur "$argv[2]"`);
-  lines.push(`    if test "$_val_kind" = dynamic`);
-  if (hasDynamic) {
-    lines.push(`        ${p}_dynamic`);
-  } else {
-    lines.push(`        printf ":${ShellCompDirective.NoFileComp}\\n"`);
-  }
-  lines.push("        return");
-  lines.push("    end");
-  lines.push(`    if test "$_val_kind" = none`);
-  lines.push(`        printf ":${ShellCompDirective.NoFileComp}\\n"`);
-  lines.push("        return");
-  lines.push("    end");
-  lines.push("    set -l _skip 0");
-  lines.push(
-    `    set -l _file_mask (math (math --scale 0 $_val_dir / ${ShellCompDirective.FilterFileExt}) % 2)`,
-  );
-  lines.push(
-    `    set -l _dir_mask (math (math --scale 0 $_val_dir / ${ShellCompDirective.FilterDirs}) % 2)`,
-  );
-  lines.push("    if test $_file_mask -eq 1; or test $_dir_mask -eq 1");
-  lines.push("        set _skip 1");
-  lines.push("    end");
-  lines.push(
-    `    if test -n "$_val_delim"; and string match -q -- "*$_val_delim*" "$_vcur"`,
-  );
-  lines.push(
-    `        set -l _parts (string split -r -m 1 -- "$_val_delim" "$_vcur")`,
-  );
-  lines.push(`        set -l _head "$_parts[1]$_val_delim"`);
-  lines.push(`        set -l _icur "$_parts[2]"`);
-  lines.push(
-    `        set -l _picked (string split -- "$_val_delim" "$_parts[1]")`,
-  );
-  lines.push("        set -l _emit_list");
-  lines.push("        for _item in $_val_items");
-  lines.push(`            set -l _v (string split -m 1 -- $_tab "$_item")[1]`);
-  lines.push(`            if not contains -- "$_v" $_picked`);
-  lines.push(`                set -a _emit_list "$_item"`);
-  lines.push("            end");
-  lines.push("        end");
-  lines.push(
-    `        ${p}_emit_filtered "$_fprefix$_head" "$_icur" "$_val_dir" "$_skip"`,
-  );
-  lines.push("    else");
-  lines.push("        set -l _emit_list $_val_items");
-  lines.push(
-    `        ${p}_emit_filtered "$_fprefix" "$_vcur" "$_val_dir" "$_skip"`,
-  );
-  lines.push("    end");
-  lines.push("end");
-  lines.push("");
+  const stopCase =
+    stopNodes.length > 0
+      ? `\n    switch $_node\n${stopNodes.map((node) => `        case ${node.id}\n            set _stop ${node.stopParsing}`).join("\n")}\n    end`
+      : "";
 
-  lines.push(`function ${p}_perform_completion`);
-  lines.push(`    set -l _tab (printf '\\t')`);
-  lines.push("    set -l args (commandline -opc)");
-  lines.push("    set -l lastArg (commandline -ct)");
-  lines.push("    set -l prior $args[2..-1]");
-  lines.push("    set -l _node 0");
-  lines.push("    set -l _matched_idx");
-  lines.push(`    set -l _next_node ""`);
-  lines.push(`    set -l _fl_name ""`);
-  lines.push("    set -l _fl_takes 0");
-  lines.push("    set -l _fl_inline 0");
-  lines.push("    set -l _plen (count $prior)");
-  lines.push("    set -l _i 1");
-  lines.push("    while test $_i -le $_plen");
-  lines.push(`        set -l _tok "$prior[$_i]"`);
-  lines.push(`        set -l _tlen (string length -- "$_tok")`);
-  lines.push(`        if test "$_tok" = "--"`);
-  lines.push("            break");
-  lines.push(
-    `        else if test $_tlen -gt 2; and string match -q -- "--*" "$_tok"`,
-  );
-  lines.push(`            set -l _rest (string sub -s 3 -- "$_tok")`);
-  lines.push("            set -l _has_eq 0");
-  lines.push(`            set -l _fname "$_rest"`);
-  lines.push(`            if string match -q -- "*=*" "$_rest"`);
-  lines.push("                set _has_eq 1");
-  lines.push(
-    `                set _fname (string split -m 1 -- "=" "$_rest")[1]`,
-  );
-  lines.push("            end");
-  lines.push(`            if not ${p}_flag_long $_node "$_fname"`);
-  lines.push("                break");
-  lines.push("            end");
-  lines.push("            set _i (math $_i + 1)");
-  lines.push(
-    `            if test $_has_eq -eq 0; and test $_fl_takes -eq 1; and test $_i -le $_plen; and ${p}_can_consume $_node "$prior[$_i]"`,
-  );
-  lines.push("                set _i (math $_i + 1)");
-  lines.push("            end");
-  lines.push("            continue");
-  lines.push(
-    `        else if test $_tlen -ge 2; and string match -q -- "-*" "$_tok"; and ${p}_is_short_start $_node (string sub -s 2 -l 1 -- "$_tok")`,
-  );
-  lines.push("            set -l _takes_next 0");
-  lines.push("            set -l _bad_short 0");
-  lines.push("            for _j in (seq 2 $_tlen)");
-  lines.push(`                set -l _ch (string sub -s $_j -l 1 -- "$_tok")`);
-  lines.push(`                if not ${p}_flag_short $_node "$_ch"`);
-  lines.push("                    set _bad_short 1");
-  lines.push("                    break");
-  lines.push("                end");
-  lines.push("                if test $_fl_inline -eq 1");
-  lines.push(
-    "                    if test $_j -eq $_tlen; and test $_fl_takes -eq 1",
-  );
-  lines.push("                        set _takes_next 1");
-  lines.push("                    end");
-  lines.push("                    break");
-  lines.push("                end");
-  lines.push("            end");
-  lines.push("            if test $_bad_short -eq 1");
-  lines.push("                break");
-  lines.push("            end");
-  lines.push("            set _i (math $_i + 1)");
-  lines.push(
-    `            if test $_takes_next -eq 1; and test $_i -le $_plen; and ${p}_can_consume $_node "$prior[$_i]"`,
-  );
-  lines.push("                set _i (math $_i + 1)");
-  lines.push("            end");
-  lines.push("            continue");
-  lines.push("        end");
-  lines.push(`        if ${p}_transition $_node "$_tok"`);
-  lines.push("            set _node $_next_node");
-  lines.push("            set -a _matched_idx $_i");
-  lines.push("            set _i (math $_i + 1)");
-  lines.push("            continue");
-  lines.push("        end");
-  lines.push("        break");
-  lines.push("    end");
+  const dynamicStopGuard = hasDynamic
+    ? `\n    if test "$_stop" = dynamic; and test (count $_rem) -gt 0\n        ${p}_dynamic\n        return\n    end`
+    : "";
 
-  lines.push("    set -l _rem");
-  lines.push("    if test (count $_matched_idx) -eq 0");
-  lines.push("        set _rem $prior");
-  lines.push("    else");
-  lines.push("        for _idx in (seq 1 $_plen)");
-  lines.push("            if not contains -- $_idx $_matched_idx");
-  lines.push(`                set -a _rem "$prior[$_idx]"`);
-  lines.push("            end");
-  lines.push("        end");
-  lines.push("    end");
+  const conflictCall =
+    nodesWithConflicts.length > 0 ? `\n    ${p}_conflicts $_node` : "";
 
-  lines.push("    set -l _stop none");
-  if (stopNodes.length > 0) {
-    lines.push("    switch $_node");
-    for (const node of stopNodes) {
-      lines.push(
-        `        case ${node.id}`,
-        `            set _stop ${node.stopParsing}`,
-      );
-    }
-    lines.push("    end");
-  }
-  if (hasDynamic) {
-    lines.push(`    if test "$_stop" = dynamic; and test (count $_rem) -gt 0`);
-    lines.push(`        ${p}_dynamic`);
-    lines.push("        return");
-    lines.push("    end");
-  }
+  const helpBlock = helpNode
+    ? `\n    if test $_node -eq ${helpNode.id}
+        set -l _hnode 0
+        for _w in $_words
+            if not ${p}_transition $_hnode "$_w"
+                printf ":${ShellCompDirective.NoFileComp}\\n"
+                return
+            end
+            set _hnode $_next_node
+        end
+        set -l _sub_items
+        ${p}_subcmds $_hnode 0
+        set -l _emit_list $_sub_items
+        ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0
+        return
+    end`
+    : "";
 
-  lines.push("    set -l _used");
-  lines.push("    set -l _words");
-  lines.push("    set -l _dd_words");
-  lines.push("    set -l _after_dd 0");
-  lines.push("    set -l _stopped 0");
-  lines.push(`    set -l _pending ""`);
-  lines.push("    set -l _rlen (count $_rem)");
-  lines.push("    set _i 1");
-  lines.push("    while test $_i -le $_rlen");
-  lines.push(`        set -l _tok "$_rem[$_i]"`);
-  lines.push(`        set -l _tlen (string length -- "$_tok")`);
-  lines.push(`        if test "$_tok" = "--"`);
-  lines.push("            set _after_dd 1");
-  lines.push("            if test $_i -lt $_rlen");
-  lines.push("                set _dd_words $_rem[(math $_i + 1)..-1]");
-  lines.push("            end");
-  lines.push("            break");
-  lines.push(
-    `        else if test $_tlen -gt 2; and string match -q -- "--*" "$_tok"`,
-  );
-  lines.push(`            set -l _rest (string sub -s 3 -- "$_tok")`);
-  lines.push("            set -l _has_eq 0");
-  lines.push(`            set -l _fname "$_rest"`);
-  lines.push(`            if string match -q -- "*=*" "$_rest"`);
-  lines.push("                set _has_eq 1");
-  lines.push(
-    `                set _fname (string split -m 1 -- "=" "$_rest")[1]`,
-  );
-  lines.push("            end");
-  lines.push(`            if not ${p}_flag_long $_node "$_fname"`);
-  lines.push(`                if test "$_stop" = "unknown-flag"`);
-  lines.push("                    set _stopped 1");
-  lines.push("                    set -a _words $_rem[$_i..-1]");
-  lines.push("                    break");
-  lines.push("                end");
-  lines.push("                set _i (math $_i + 1)");
-  lines.push("                continue");
-  lines.push("            end");
-  lines.push("            if test $_fl_inline -eq 1");
-  lines.push(
-    "                if test $_has_eq -eq 1; or test $_fl_takes -eq 0",
-  );
-  lines.push(`                    set -a _used "f:$_fl_name"`);
-  lines.push(
-    `                else if test (math $_i + 1) -le $_rlen; and ${p}_can_consume $_node "$_rem[(math $_i + 1)]"`,
-  );
-  lines.push(`                    set -a _used "f:$_fl_name"`);
-  lines.push("                    set _i (math $_i + 1)");
-  lines.push("                else if test $_i -eq $_rlen");
-  lines.push(`                    set _pending "$_fl_name"`);
-  lines.push("                end");
-  lines.push("            else");
-  lines.push(`                set -a _used "f:$_fl_name"`);
-  lines.push("            end");
-  lines.push("            set _i (math $_i + 1)");
-  lines.push("            continue");
-  lines.push(
-    `        else if test $_tlen -ge 2; and string match -q -- "-*" "$_tok"; and ${p}_is_short_start $_node (string sub -s 2 -l 1 -- "$_tok")`,
-  );
-  lines.push(`            if test "$_stop" = "unknown-flag"`);
-  lines.push("                set -l _all_known 1");
-  lines.push("                for _j in (seq 2 $_tlen)");
-  lines.push(
-    `                    set -l _ch (string sub -s $_j -l 1 -- "$_tok")`,
-  );
-  lines.push(`                    if not ${p}_flag_short $_node "$_ch"`);
-  lines.push("                        set _all_known 0");
-  lines.push("                        break");
-  lines.push("                    end");
-  lines.push("                    if test $_fl_inline -eq 1");
-  lines.push("                        break");
-  lines.push("                    end");
-  lines.push("                end");
-  lines.push("                if test $_all_known -eq 0");
-  lines.push("                    set _stopped 1");
-  lines.push("                    set -a _words $_rem[$_i..-1]");
-  lines.push("                    break");
-  lines.push("                end");
-  lines.push("            end");
-  lines.push("            for _j in (seq 2 $_tlen)");
-  lines.push(`                set -l _ch (string sub -s $_j -l 1 -- "$_tok")`);
-  lines.push(`                if not ${p}_flag_short $_node "$_ch"`);
-  lines.push("                    continue");
-  lines.push("                end");
-  lines.push("                if test $_fl_inline -eq 0");
-  lines.push(`                    set -a _used "f:$_fl_name"`);
-  lines.push("                else");
-  lines.push(
-    "                    if test $_j -lt $_tlen; or test $_fl_takes -eq 0",
-  );
-  lines.push(`                        set -a _used "f:$_fl_name"`);
-  lines.push(
-    `                    else if test (math $_i + 1) -le $_rlen; and ${p}_can_consume $_node "$_rem[(math $_i + 1)]"`,
-  );
-  lines.push(`                        set -a _used "f:$_fl_name"`);
-  lines.push("                        set _i (math $_i + 1)");
-  lines.push("                    else if test $_i -eq $_rlen");
-  lines.push(`                        set _pending "$_fl_name"`);
-  lines.push("                    end");
-  lines.push("                    break");
-  lines.push("                end");
-  lines.push("            end");
-  lines.push("            set _i (math $_i + 1)");
-  lines.push("            continue");
-  lines.push("        end");
-  lines.push(`        if test "$_stop" = "first-positional"`);
-  lines.push("            set _stopped 1");
-  lines.push("            set -a _words $_rem[$_i..-1]");
-  lines.push("            break");
-  lines.push("        end");
-  lines.push(`        set -a _words "$_tok"`);
-  lines.push("        set _i (math $_i + 1)");
-  lines.push("    end");
+  const disabledBlock =
+    disabledNodes.length > 0
+      ? `\n    switch $_node
+        case ${disabledNodes.map((n) => n.id).join(" ")}
+            set -l _emit_list $_sub_items
+            ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0
+            return
+    end`
+      : "";
 
-  lines.push("    set -l _val_kind none");
-  lines.push(`    set -l _val_delim ""`);
-  lines.push(`    set -l _val_dir ${ShellCompDirective.NoFileComp}`);
-  lines.push("    set -l _val_items");
-  lines.push(`    if test -n "$_pending"`);
-  lines.push(`        ${p}_flag_val $_node "$_pending"`);
-  lines.push(`        ${p}_emit_flag_val "" "$lastArg"`);
-  lines.push("        return");
-  lines.push("    end");
+  lines.push(`function ${p}_emit_filtered --no-scope-shadowing
+    set -l _prefix "$argv[1]"
+    set -l _cur "$argv[2]"
+    set -l _dir "$argv[3]"
+    set -l _skip_filter "$argv[4]"
+    set -l _plen (string length -- "$_cur")
+    set -l _seen
+    for _item in $_emit_list
+        set -l _val (string split -m 1 -- $_tab "$_item")[1]
+        if test "$_skip_filter" -eq 0
+            if test $_plen -gt 0; and test (string sub -l $_plen -- "$_val") != "$_cur"
+                continue
+            end
+            if contains -- "$_val" $_seen
+                continue
+            end
+            set -a _seen "$_val"
+        end
+        printf "%s%s\\n" "$_prefix" "$_item"
+    end
+    printf ":%s\\n" "$_dir"
+end
 
-  lines.push("    set -l _main_cnt (count $_words)");
-  lines.push("    set -l _dd_cnt (count $_dd_words)");
-  lines.push("    set -l _conf");
-  if (nodesWithConflicts.length > 0) {
-    lines.push(`    ${p}_conflicts $_node`);
-  }
+function ${p}_emit_flag_val --no-scope-shadowing
+    set -l _fprefix "$argv[1]"
+    set -l _vcur "$argv[2]"
+    if test "$_val_kind" = dynamic
+${dynFallback}
+        return
+    end
+    if test "$_val_kind" = none
+        printf ":${ShellCompDirective.NoFileComp}\\n"
+        return
+    end
+    set -l _skip 0
+    set -l _file_mask ${fishBit("$_val_dir", ShellCompDirective.FilterFileExt)}
+    set -l _dir_mask ${fishBit("$_val_dir", ShellCompDirective.FilterDirs)}
+    if test $_file_mask -eq 1; or test $_dir_mask -eq 1
+        set _skip 1
+    end
+    if test -n "$_val_delim"; and string match -q -- "*$_val_delim*" "$_vcur"
+        set -l _parts (string split -r -m 1 -- "$_val_delim" "$_vcur")
+        set -l _head "$_parts[1]$_val_delim"
+        set -l _icur "$_parts[2]"
+        set -l _picked (string split -- "$_val_delim" "$_parts[1]")
+        set -l _emit_list
+        for _item in $_val_items
+            set -l _v (string split -m 1 -- $_tab "$_item")[1]
+            if not contains -- "$_v" $_picked
+                set -a _emit_list "$_item"
+            end
+        end
+        ${p}_emit_filtered "$_fprefix$_head" "$_icur" "$_val_dir" "$_skip"
+    else
+        set -l _emit_list $_val_items
+        ${p}_emit_filtered "$_fprefix" "$_vcur" "$_val_dir" "$_skip"
+    end
+end
 
-  lines.push("    if test $_after_dd -eq 0; and test $_stopped -eq 0");
-  lines.push(`        if string match -q -- "-*=*" "$lastArg"`);
-  lines.push(
-    `            set -l _eq_parts (string split -m 1 -- "=" "$lastArg")`,
-  );
-  lines.push(`            set -l _lhs "$_eq_parts[1]"`);
-  lines.push(`            set -l _rhs "$_eq_parts[2]"`);
-  lines.push(`            set -l _inline_hit ""`);
-  lines.push(`            if string match -q -- "--*" "$_lhs"`);
-  lines.push(`                set -l _fn (string sub -s 3 -- "$_lhs")`);
-  lines.push(
-    `                if ${p}_flag_long $_node "$_fn"; and test $_fl_inline -eq 1`,
-  );
-  lines.push(`                    set _inline_hit "$_fl_name"`);
-  lines.push("                end");
-  lines.push(`            else if test (string length -- "$_lhs") -ge 2`);
-  lines.push(`                set -l _llen (string length -- "$_lhs")`);
-  lines.push("                for _j in (seq 2 $_llen)");
-  lines.push(
-    `                    set -l _ch (string sub -s $_j -l 1 -- "$_lhs")`,
-  );
-  lines.push(
-    `                    if ${p}_flag_short $_node "$_ch"; and test $_fl_inline -eq 1`,
-  );
-  lines.push("                        if test $_j -eq $_llen");
-  lines.push(`                            set _inline_hit "$_fl_name"`);
-  lines.push("                        end");
-  lines.push("                        break");
-  lines.push("                    end");
-  lines.push("                end");
-  lines.push("            end");
-  lines.push(`            if test -n "$_inline_hit"`);
-  lines.push(`                ${p}_flag_val $_node "$_inline_hit"`);
-  lines.push(`                ${p}_emit_flag_val "$_lhs=" "$_rhs"`);
-  lines.push("                return");
-  lines.push("            end");
-  lines.push("        end");
-  lines.push(`        if string match -q -- "-*" "$lastArg"`);
-  lines.push("            set -l _out_items");
-  lines.push(`            ${p}_emit_flags $_node "$lastArg"`);
-  lines.push("            set -l _emit_list $_out_items");
-  lines.push(
-    `            ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0`,
-  );
-  lines.push("            return");
-  lines.push("        end");
-  lines.push("    end");
+function ${p}_perform_completion
+    set -l _tab (printf '\\t')
+    set -l args (commandline -opc)
+    set -l lastArg (commandline -ct)
+    set -l prior $args[2..-1]
+    set -l _node 0
+    set -l _matched_idx
+    set -l _next_node ""
+    set -l _fl_name ""
+    set -l _fl_takes 0
+    set -l _fl_inline 0
+    set -l _plen (count $prior)
+    set -l _i 1
+    while test $_i -le $_plen
+        set -l _tok "$prior[$_i]"
+        set -l _tlen (string length -- "$_tok")
+        if test "$_tok" = "--"
+            break
+        else if test $_tlen -gt 2; and string match -q -- "--*" "$_tok"
+            set -l _rest (string sub -s 3 -- "$_tok")
+            set -l _has_eq 0
+            set -l _fname "$_rest"
+            if string match -q -- "*=*" "$_rest"
+                set _has_eq 1
+                set _fname (string split -m 1 -- "=" "$_rest")[1]
+            end
+            if not ${p}_flag_long $_node "$_fname"
+                break
+            end
+            set _i (math $_i + 1)
+            if test $_has_eq -eq 0; and test $_fl_takes -eq 1; and test $_i -le $_plen; and ${p}_can_consume $_node "$prior[$_i]"
+                set _i (math $_i + 1)
+            end
+            continue
+        else if test $_tlen -ge 2; and string match -q -- "-*" "$_tok"; and ${p}_is_short_start $_node (string sub -s 2 -l 1 -- "$_tok")
+            set -l _takes_next 0
+            set -l _bad_short 0
+            for _j in (seq 2 $_tlen)
+                set -l _ch (string sub -s $_j -l 1 -- "$_tok")
+                if not ${p}_flag_short $_node "$_ch"
+                    set _bad_short 1
+                    break
+                end
+                if test $_fl_inline -eq 1
+                    if test $_j -eq $_tlen; and test $_fl_takes -eq 1
+                        set _takes_next 1
+                    end
+                    break
+                end
+            end
+            if test $_bad_short -eq 1
+                break
+            end
+            set _i (math $_i + 1)
+            if test $_takes_next -eq 1; and test $_i -le $_plen; and ${p}_can_consume $_node "$prior[$_i]"
+                set _i (math $_i + 1)
+            end
+            continue
+        end
+        if ${p}_transition $_node "$_tok"
+            set _node $_next_node
+            set -a _matched_idx $_i
+            set _i (math $_i + 1)
+            continue
+        end
+        break
+    end
+    set -l _rem
+    if test (count $_matched_idx) -eq 0
+        set _rem $prior
+    else
+        for _idx in (seq 1 $_plen)
+            if not contains -- $_idx $_matched_idx
+                set -a _rem "$prior[$_idx]"
+            end
+        end
+    end
+    set -l _stop none${stopCase}${dynamicStopGuard}
+    set -l _used
+    set -l _words
+    set -l _dd_words
+    set -l _after_dd 0
+    set -l _stopped 0
+    set -l _pending ""
+    set -l _rlen (count $_rem)
+    set _i 1
+    while test $_i -le $_rlen
+        set -l _tok "$_rem[$_i]"
+        set -l _tlen (string length -- "$_tok")
+        if test "$_tok" = "--"
+            set _after_dd 1
+            if test $_i -lt $_rlen
+                set _dd_words $_rem[(math $_i + 1)..-1]
+            end
+            break
+        else if test $_tlen -gt 2; and string match -q -- "--*" "$_tok"
+            set -l _rest (string sub -s 3 -- "$_tok")
+            set -l _has_eq 0
+            set -l _fname "$_rest"
+            if string match -q -- "*=*" "$_rest"
+                set _has_eq 1
+                set _fname (string split -m 1 -- "=" "$_rest")[1]
+            end
+            if not ${p}_flag_long $_node "$_fname"
+                if test "$_stop" = "unknown-flag"
+                    set _stopped 1
+                    set -a _words $_rem[$_i..-1]
+                    break
+                end
+                set _i (math $_i + 1)
+                continue
+            end
+            if test $_fl_inline -eq 1
+                if test $_has_eq -eq 1; or test $_fl_takes -eq 0
+                    set -a _used "f:$_fl_name"
+                else if test (math $_i + 1) -le $_rlen; and ${p}_can_consume $_node "$_rem[(math $_i + 1)]"
+                    set -a _used "f:$_fl_name"
+                    set _i (math $_i + 1)
+                else if test $_i -eq $_rlen
+                    set _pending "$_fl_name"
+                end
+            else
+                set -a _used "f:$_fl_name"
+            end
+            set _i (math $_i + 1)
+            continue
+        else if test $_tlen -ge 2; and string match -q -- "-*" "$_tok"; and ${p}_is_short_start $_node (string sub -s 2 -l 1 -- "$_tok")
+            if test "$_stop" = "unknown-flag"
+                set -l _all_known 1
+                for _j in (seq 2 $_tlen)
+                    set -l _ch (string sub -s $_j -l 1 -- "$_tok")
+                    if not ${p}_flag_short $_node "$_ch"
+                        set _all_known 0
+                        break
+                    end
+                    if test $_fl_inline -eq 1
+                        break
+                    end
+                end
+                if test $_all_known -eq 0
+                    set _stopped 1
+                    set -a _words $_rem[$_i..-1]
+                    break
+                end
+            end
+            for _j in (seq 2 $_tlen)
+                set -l _ch (string sub -s $_j -l 1 -- "$_tok")
+                if not ${p}_flag_short $_node "$_ch"
+                    continue
+                end
+                if test $_fl_inline -eq 0
+                    set -a _used "f:$_fl_name"
+                else
+                    if test $_j -lt $_tlen; or test $_fl_takes -eq 0
+                        set -a _used "f:$_fl_name"
+                    else if test (math $_i + 1) -le $_rlen; and ${p}_can_consume $_node "$_rem[(math $_i + 1)]"
+                        set -a _used "f:$_fl_name"
+                        set _i (math $_i + 1)
+                    else if test $_i -eq $_rlen
+                        set _pending "$_fl_name"
+                    end
+                    break
+                end
+            end
+            set _i (math $_i + 1)
+            continue
+        end
+        if test "$_stop" = "first-positional"
+            set _stopped 1
+            set -a _words $_rem[$_i..-1]
+            break
+        end
+        set -a _words "$_tok"
+        set _i (math $_i + 1)
+    end
+    set -l _val_kind none
+    set -l _val_delim ""
+    set -l _val_dir ${ShellCompDirective.NoFileComp}
+    set -l _val_items
+    if test -n "$_pending"
+        ${p}_flag_val $_node "$_pending"
+        ${p}_emit_flag_val "" "$lastArg"
+        return
+    end
+    set -l _main_cnt (count $_words)
+    set -l _dd_cnt (count $_dd_words)
+    set -l _conf${conflictCall}
+    if test $_after_dd -eq 0; and test $_stopped -eq 0
+        if string match -q -- "-*=*" "$lastArg"
+            set -l _eq_parts (string split -m 1 -- "=" "$lastArg")
+            set -l _lhs "$_eq_parts[1]"
+            set -l _rhs "$_eq_parts[2]"
+            set -l _inline_hit ""
+            if string match -q -- "--*" "$_lhs"
+                set -l _fn (string sub -s 3 -- "$_lhs")
+                if ${p}_flag_long $_node "$_fn"; and test $_fl_inline -eq 1
+                    set _inline_hit "$_fl_name"
+                end
+            else if test (string length -- "$_lhs") -ge 2
+                set -l _llen (string length -- "$_lhs")
+                for _j in (seq 2 $_llen)
+                    set -l _ch (string sub -s $_j -l 1 -- "$_lhs")
+                    if ${p}_flag_short $_node "$_ch"; and test $_fl_inline -eq 1
+                        if test $_j -eq $_llen
+                            set _inline_hit "$_fl_name"
+                        end
+                        break
+                    end
+                end
+            end
+            if test -n "$_inline_hit"
+                ${p}_flag_val $_node "$_inline_hit"
+                ${p}_emit_flag_val "$_lhs=" "$_rhs"
+                return
+            end
+        end
+        if string match -q -- "-*" "$lastArg"
+            set -l _out_items
+            ${p}_emit_flags $_node "$lastArg"
+            set -l _emit_list $_out_items
+            ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0
+            return
+        end
+    end${helpBlock}
+    set -l _sub_items
+    if test $_after_dd -eq 0; and test $_main_cnt -eq 0
+        set -l _inc_alias 0
+        if test -n "$lastArg"
+            set _inc_alias 1
+        end
+        ${p}_subcmds $_node $_inc_alias
+    end${disabledBlock}
+    ${p}_pos_val $_node
+    if test "$_val_kind" = dynamic
+${dynFallback}
+        return
+    end
+    if test "$_val_kind" = none
+        set -l _emit_list $_sub_items
+        ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0
+        return
+    end
+    set -l _skip 0
+    set -l _file_mask ${fishBit("$_val_dir", ShellCompDirective.FilterFileExt)}
+    set -l _dir_mask ${fishBit("$_val_dir", ShellCompDirective.FilterDirs)}
+    if test $_file_mask -eq 1; or test $_dir_mask -eq 1
+        set _skip 1
+    end
+    set -l _emit_list $_sub_items $_val_items
+    ${p}_emit_filtered "" "$lastArg" "$_val_dir" "$_skip"
+end
 
-  if (helpNode) {
-    lines.push(`    if test $_node -eq ${helpNode.id}`);
-    lines.push("        set -l _hnode 0");
-    lines.push("        for _w in $_words");
-    lines.push(`            if not ${p}_transition $_hnode "$_w"`);
-    lines.push(`                printf ":${ShellCompDirective.NoFileComp}\\n"`);
-    lines.push("                return");
-    lines.push("            end");
-    lines.push("            set _hnode $_next_node");
-    lines.push("        end");
-    lines.push("        set -l _sub_items");
-    lines.push(`        ${p}_subcmds $_hnode 0`);
-    lines.push("        set -l _emit_list $_sub_items");
-    lines.push(
-      `        ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0`,
-    );
-    lines.push("        return");
-    lines.push("    end");
-  }
+function ${p}_perform_completion_once
+    if test -n "$${p}_perform_completion_once_result"
+        return 0
+    end
+    set --global ${p}_perform_completion_once_result (${p}_perform_completion)
+    if test -z "$${p}_perform_completion_once_result"
+        return 1
+    end
+    return 0
+end
 
-  lines.push("    set -l _sub_items");
-  lines.push("    if test $_after_dd -eq 0; and test $_main_cnt -eq 0");
-  lines.push("        set -l _inc_alias 0");
-  lines.push(`        if test -n "$lastArg"`);
-  lines.push("            set _inc_alias 1");
-  lines.push("        end");
-  lines.push(`        ${p}_subcmds $_node $_inc_alias`);
-  lines.push("    end");
+function ${p}_clear_perform_completion_once_result
+    set --erase ${p}_perform_completion_once_result
+end
 
-  if (disabledNodes.length > 0) {
-    lines.push("    switch $_node");
-    lines.push(`        case ${disabledNodes.map((n) => n.id).join(" ")}`);
-    lines.push("            set -l _emit_list $_sub_items");
-    lines.push(
-      `            ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0`,
-    );
-    lines.push("            return");
-    lines.push("    end");
-  }
+function ${p}_requires_order_preservation
+    ${p}_perform_completion_once
+    if test -z "$${p}_perform_completion_once_result"
+        return 1
+    end
+    set -l directive (string sub --start 2 $${p}_perform_completion_once_result[-1])
+    set -l shellCompDirectiveKeepOrder ${ShellCompDirective.KeepOrder}
+    set -l keeporder ${fishBit("$directive", "$shellCompDirectiveKeepOrder")}
+    if test $keeporder -ne 0
+        return 0
+    end
+    return 1
+end
 
-  lines.push(`    ${p}_pos_val $_node`);
-  lines.push(`    if test "$_val_kind" = dynamic`);
-  if (hasDynamic) {
-    lines.push(`        ${p}_dynamic`);
-  } else {
-    lines.push(`        printf ":${ShellCompDirective.NoFileComp}\\n"`);
-  }
-  lines.push("        return");
-  lines.push("    end");
-  lines.push(`    if test "$_val_kind" = none`);
-  lines.push("        set -l _emit_list $_sub_items");
-  lines.push(
-    `        ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0`,
-  );
-  lines.push("        return");
-  lines.push("    end");
-  lines.push("    set -l _skip 0");
-  lines.push(
-    `    set -l _file_mask (math (math --scale 0 $_val_dir / ${ShellCompDirective.FilterFileExt}) % 2)`,
-  );
-  lines.push(
-    `    set -l _dir_mask (math (math --scale 0 $_val_dir / ${ShellCompDirective.FilterDirs}) % 2)`,
-  );
-  lines.push("    if test $_file_mask -eq 1; or test $_dir_mask -eq 1");
-  lines.push("        set _skip 1");
-  lines.push("    end");
-  lines.push("    set -l _emit_list $_sub_items $_val_items");
-  lines.push(`    ${p}_emit_filtered "" "$lastArg" "$_val_dir" "$_skip"`);
-  lines.push("end");
-  lines.push("");
+function ${p}_prepare_completions
+    set --erase ${p}_comp_results
+    ${p}_perform_completion_once
+    if test -z "$${p}_perform_completion_once_result"
+        return 1
+    end
 
-  lines.push(`function ${p}_perform_completion_once`);
-  lines.push(`    if test -n "$${p}_perform_completion_once_result"`);
-  lines.push("        return 0");
-  lines.push("    end");
-  lines.push(
-    `    set --global ${p}_perform_completion_once_result (${p}_perform_completion)`,
-  );
-  lines.push(`    if test -z "$${p}_perform_completion_once_result"`);
-  lines.push("        return 1");
-  lines.push("    end");
-  lines.push("    return 0");
-  lines.push("end");
-  lines.push("");
-  lines.push(`function ${p}_clear_perform_completion_once_result`);
-  lines.push(`    set --erase ${p}_perform_completion_once_result`);
-  lines.push("end");
-  lines.push("");
-  lines.push(`function ${p}_requires_order_preservation`);
-  lines.push(`    ${p}_perform_completion_once`);
-  lines.push(`    if test -z "$${p}_perform_completion_once_result"`);
-  lines.push("        return 1");
-  lines.push("    end");
-  lines.push(
-    `    set -l directive (string sub --start 2 $${p}_perform_completion_once_result[-1])`,
-  );
-  lines.push(
-    `    set -l shellCompDirectiveKeepOrder ${ShellCompDirective.KeepOrder}`,
-  );
-  lines.push(
-    "    set -l keeporder (math (math --scale 0 $directive / $shellCompDirectiveKeepOrder) % 2)",
-  );
-  lines.push("    if test $keeporder -ne 0");
-  lines.push("        return 0");
-  lines.push("    end");
-  lines.push("    return 1");
-  lines.push("end");
-  lines.push("");
-  lines.push(`function ${p}_prepare_completions`);
-  lines.push(`    set --erase ${p}_comp_results`);
-  lines.push(`    ${p}_perform_completion_once`);
-  lines.push(`    if test -z "$${p}_perform_completion_once_result"`);
-  lines.push("        return 1");
-  lines.push("    end");
-  lines.push("");
-  lines.push(
-    `    set -l directive (string sub --start 2 $${p}_perform_completion_once_result[-1])`,
-  );
-  lines.push(
-    `    set --global ${p}_comp_results $${p}_perform_completion_once_result[1..-2]`,
-  );
-  lines.push("");
-  lines.push(`    set -l shellCompDirectiveError ${ShellCompDirective.Error}`);
-  lines.push(
-    `    set -l shellCompDirectiveNoSpace ${ShellCompDirective.NoSpace}`,
-  );
-  lines.push(
-    `    set -l shellCompDirectiveNoFileComp ${ShellCompDirective.NoFileComp}`,
-  );
-  lines.push(
-    `    set -l shellCompDirectiveFilterFileExt ${ShellCompDirective.FilterFileExt}`,
-  );
-  lines.push(
-    `    set -l shellCompDirectiveFilterDirs ${ShellCompDirective.FilterDirs}`,
-  );
-  lines.push("");
-  lines.push(`    if test -z "$directive"`);
-  lines.push("        set directive 0");
-  lines.push("    end");
-  lines.push("");
-  lines.push(
-    "    set -l compErr (math (math --scale 0 $directive / $shellCompDirectiveError) % 2)",
-  );
-  lines.push("    if test $compErr -eq 1");
-  lines.push("        return 1");
-  lines.push("    end");
-  lines.push("");
-  lines.push(
-    "    set -l filefilter (math (math --scale 0 $directive / $shellCompDirectiveFilterFileExt) % 2)",
-  );
-  lines.push(
-    "    set -l dirfilter (math (math --scale 0 $directive / $shellCompDirectiveFilterDirs) % 2)",
-  );
-  lines.push("    if test $filefilter -eq 1; or test $dirfilter -eq 1");
-  lines.push("        set -l _cur_tok (commandline -ct)");
-  lines.push(
-    "        set -l _flag_prefix (string match -r -- '-.*=' \"$_cur_tok\")",
-  );
-  lines.push('        set -l _match_cur "$_cur_tok"');
-  lines.push('        set -l _fplen (string length -- "$_flag_prefix")');
-  lines.push("        if test $_fplen -gt 0");
-  lines.push(
-    '            set _match_cur (string sub -s (math $_fplen + 1) -- "$_cur_tok")',
-  );
-  lines.push("        end");
-  lines.push('        set -l _dir_part ""');
-  lines.push('        if string match -q -- "*/*" "$_match_cur"');
-  lines.push(
-    '            set -l _sp (string split -r -m 1 -- "/" "$_match_cur")',
-  );
-  lines.push('            set _dir_part "$_sp[1]/"');
-  lines.push("        end");
-  lines.push('        set -l _mlen (string length -- "$_match_cur")');
-  lines.push("        set -l _show_dot 0");
-  lines.push("        if string match -qr -- '(^|/)\\.' \"$_match_cur\"");
-  lines.push("            set _show_dot 1");
-  lines.push("        end");
-  lines.push("        set -l _paths");
-  lines.push('        for _d in "$_dir_part"*/');
-  lines.push(
-    '            if test $_mlen -eq 0; or test (string sub -l $_mlen -- "$_d") = "$_match_cur"',
-  );
-  lines.push('                set -a _paths "$_flag_prefix$_d"');
-  lines.push("            end");
-  lines.push("        end");
-  lines.push("        if test $_show_dot -eq 1");
-  lines.push('            for _d in "$_dir_part".*/');
-  lines.push(
-    '                if test $_mlen -eq 0; or test (string sub -l $_mlen -- "$_d") = "$_match_cur"',
-  );
-  lines.push('                    set -a _paths "$_flag_prefix$_d"');
-  lines.push("                end");
-  lines.push("            end");
-  lines.push("        end");
-  lines.push("        if test $filefilter -eq 1");
-  lines.push("            set -l _exts");
-  lines.push(`            for _e in $${p}_comp_results`);
-  lines.push("                if test $_fplen -gt 0");
-  lines.push(
-    '                    set _e (string sub -s (math $_fplen + 1) -- "$_e")',
-  );
-  lines.push("                end");
-  lines.push('                set -a _exts "$_e"');
-  lines.push("            end");
-  lines.push("            for _ext in $_exts");
-  lines.push('                for _f in "$_dir_part"*.\'\'"$_ext"');
-  lines.push(
-    '                    if test $_mlen -eq 0; or test (string sub -l $_mlen -- "$_f") = "$_match_cur"',
-  );
-  lines.push('                        set -a _paths "$_flag_prefix$_f"');
-  lines.push("                    end");
-  lines.push("                end");
-  lines.push("                if test $_show_dot -eq 1");
-  lines.push('                    for _f in "$_dir_part".*.\'\'"$_ext"');
-  lines.push(
-    '                        if test $_mlen -eq 0; or test (string sub -l $_mlen -- "$_f") = "$_match_cur"',
-  );
-  lines.push('                            set -a _paths "$_flag_prefix$_f"');
-  lines.push("                        end");
-  lines.push("                    end");
-  lines.push("                end");
-  lines.push("            end");
-  lines.push("        end");
-  lines.push(`        set --global ${p}_comp_results $_paths`);
-  lines.push("        return 0");
-  lines.push("    end");
-  lines.push("");
-  lines.push(
-    "    set -l nospace (math (math --scale 0 $directive / $shellCompDirectiveNoSpace) % 2)",
-  );
-  lines.push(
-    "    set -l nofiles (math (math --scale 0 $directive / $shellCompDirectiveNoFileComp) % 2)",
-  );
-  lines.push("");
-  lines.push("    if test $nospace -ne 0; or test $nofiles -eq 0");
-  lines.push(
-    "        set -l prefix (commandline -t | string escape --style=regex)",
-  );
-  lines.push(
-    `        set -l completions (string match -r -- "^$prefix.*" $${p}_comp_results)`,
-  );
-  lines.push(`        set --global ${p}_comp_results $completions`);
-  lines.push(`        set -l numComps (count $${p}_comp_results)`);
-  lines.push("");
-  lines.push("        if test $numComps -eq 1; and test $nospace -ne 0");
-  lines.push(
-    `            set -l split (string split --max 1 "\\t" $${p}_comp_results[1])`,
-  );
-  lines.push("            set -l lastChar (string sub -s -1 -- $split)");
-  lines.push(`            if not string match -r -q "[@=/:.,]" -- "$lastChar"`);
-  lines.push(
-    `                set --global ${p}_comp_results $split[1] $split[1].`,
-  );
-  lines.push("            end");
-  lines.push("        end");
-  lines.push("");
-  lines.push("        if test $numComps -eq 0; and test $nofiles -eq 0");
-  lines.push("            return 1");
-  lines.push("        end");
-  lines.push("    end");
-  lines.push("");
-  lines.push("    return 0");
-  lines.push("end");
-  lines.push("");
-  lines.push(`if type -q ${fishQuote(name)}`);
-  lines.push(
-    `    complete --do-complete ${fishQuote(`${name} `)} > /dev/null 2>&1`,
-  );
-  lines.push("end");
-  lines.push("");
-  lines.push(`complete -c ${name} -e`);
-  lines.push(
-    `complete -c ${name} -n '${p}_clear_perform_completion_once_result'`,
-  );
-  lines.push(
-    `complete -c ${name} -n 'not ${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'`,
-  );
-  lines.push(
-    `complete -k -c ${name} -n '${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'`,
-  );
+    set -l directive (string sub --start 2 $${p}_perform_completion_once_result[-1])
+    set --global ${p}_comp_results $${p}_perform_completion_once_result[1..-2]
+
+    set -l shellCompDirectiveError ${ShellCompDirective.Error}
+    set -l shellCompDirectiveNoSpace ${ShellCompDirective.NoSpace}
+    set -l shellCompDirectiveNoFileComp ${ShellCompDirective.NoFileComp}
+    set -l shellCompDirectiveFilterFileExt ${ShellCompDirective.FilterFileExt}
+    set -l shellCompDirectiveFilterDirs ${ShellCompDirective.FilterDirs}
+
+    if test -z "$directive"
+        set directive 0
+    end
+
+    set -l compErr ${fishBit("$directive", "$shellCompDirectiveError")}
+    if test $compErr -eq 1
+        return 1
+    end
+
+    set -l filefilter ${fishBit("$directive", "$shellCompDirectiveFilterFileExt")}
+    set -l dirfilter ${fishBit("$directive", "$shellCompDirectiveFilterDirs")}
+    if test $filefilter -eq 1; or test $dirfilter -eq 1
+        set -l lastArg (commandline -ct)
+        set -l flagPrefix ""
+        set -l matchCur "$lastArg"
+        if string match -q -- "-*=*" "$lastArg"
+            set -l eqParts (string split -m 1 -- "=" "$lastArg")
+            set flagPrefix "$eqParts[1]="
+            set matchCur "$eqParts[2]"
+        end
+        set -l dirPrefix ""
+        set -l basePrefix "$matchCur"
+        if string match -q -- "*/*" "$matchCur"
+            set -l pathParts (string split -r -m 1 -- "/" "$matchCur")
+            set dirPrefix "$pathParts[1]/"
+            set basePrefix "$pathParts[2]"
+        end
+        set -l searchDir "."
+        if test -n "$dirPrefix"
+            set searchDir "$dirPrefix"
+        end
+        set -l extList
+        for rawItem in $${p}_comp_results
+            set -l ext (string replace -r '^-.*=' '' -- "$rawItem")
+            set ext (string trim -l -c '.' -- "$ext")
+            if test -n "$ext"
+                set -a extList "$ext"
+            end
+        end
+        set -l matched
+        if test -d "$searchDir"
+            for entry in "$searchDir"/*
+                if not test -e "$entry"
+                    continue
+                end
+                set -l base (path basename -- "$entry")
+                if test -n "$basePrefix"; and not string match -q -- "$basePrefix*" "$base"
+                    continue
+                end
+                if test -d "$entry"
+                    set -a matched "$flagPrefix$dirPrefix$base/"
+                else if test $dirfilter -eq 0
+                    for ext in $extList
+                        if string match -q -- "*.$ext" "$base"
+                            set -a matched "$flagPrefix$dirPrefix$base"
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        set --global ${p}_comp_results $matched
+        return 0
+    end
+
+    set -l nospace ${fishBit("$directive", "$shellCompDirectiveNoSpace")}
+    set -l nofiles ${fishBit("$directive", "$shellCompDirectiveNoFileComp")}
+
+    if test $nospace -eq 0; and test $nofiles -eq 0
+        return 0
+    end
+
+    set -l numComps (count $${p}_comp_results)
+    if test $numComps -eq 0
+        if test $nofiles -eq 1
+            return 0
+        else
+            return 1
+        end
+    end
+
+    return 0
+end
+
+complete -c ${name} -e
+complete -c ${name} -n '${p}_clear_perform_completion_once_result'
+complete -c ${name} -n 'not ${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'
+complete -c ${name} -k -n '${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'`);
 
   return lines.join("\n");
 }
