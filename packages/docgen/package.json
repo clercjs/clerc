@@ -1,0 +1,48 @@
+{
+  "name": "@clerc/docgen",
+  "version": "2.0.0-beta.5",
+  "author": "Ray <i@mk1.io> (https://github.com/so1ve)",
+  "type": "module",
+  "description": "Generate Unix man pages and Markdown reference docs from a Clerc CLI definition.",
+  "keywords": [
+    "clerc",
+    "cli",
+    "docgen",
+    "man",
+    "manpage",
+    "markdown",
+    "documentation"
+  ],
+  "homepage": "https://github.com/clercjs/clerc/tree/main/packages/docgen#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/clercjs/clerc.git",
+    "directory": "/"
+  },
+  "bugs": {
+    "url": "https://github.com/clercjs/clerc/issues"
+  },
+  "license": "MIT",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.mts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@clerc/test-utils": "workspace:*",
+    "clerc": "workspace:*"
+  },
+  "peerDependencies": {
+    "clerc": "*"
+  }
+}

@@ -258,6 +258,9 @@ importers:
       '@antfu/ni':
         specifier: catalog:dev
         version: 30.6.0
+      '@clerc/docgen':
+        specifier: workspace:*
+        version: link:packages/docgen
       '@clerc/plugin-completions':
         specifier: workspace:*
         version: link:packages/plugin-completions
@@ -351,6 +354,15 @@ importers:
       fast-string-width:
         specifier: catalog:cli
         version: 3.0.2
+
+  packages/docgen:
+    devDependencies:
+      '@clerc/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
+      clerc:
+        specifier: workspace:*
+        version: link:../clerc
 
   packages/logger:
     dependencies:
