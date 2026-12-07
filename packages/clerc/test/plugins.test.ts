@@ -13,17 +13,33 @@ describe("built-in strict flags & built-in verbosity", () => {
     const helpRes = await app.run(["build", "--help", "--outpt"], { terminal });
 
     expect(helpRes.ok).toBeTruthy();
-    expect(terminal.stdoutText()).toContain("test build");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "test build v1.0.0
+
+      USAGE
+        test build [options]
+
+      OPTIONS
+            --output <string>
+
+      GLOBAL OPTIONS
+        -q, --quiet             Suppress non-error output
+        -v, --verbose           Enable verbose debug logging
+        -h, --help              Show help"
+    `);
 
     terminal.clear();
     const errRes = await app.run(["build", "--outpt"], { terminal });
 
     expect(errRes.ok).toBeFalsy();
     expect(errRes.exitCode).toBe(2);
-    expect(terminal.stderrText()).toContain("unexpected option: '--outpt'");
-    expect(terminal.stderrText()).toContain(
-      "a similar option exists: '--output'",
-    );
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error unexpected option: '--outpt'
+
+        tip a similar option exists: '--output'
+
+            For more information, try 'test build --help'."
+    `);
   });
 
   it("wires built-in -q/--quiet and -v/--verbose before middlewares, yields on conflict, and disables via verbosity: false", async () => {
@@ -61,15 +77,19 @@ describe("built-in strict flags & built-in verbosity", () => {
 
     await app.run(["check"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("info-msg");
-    expect(terminal.stdoutText()).not.toContain("debug-msg");
-    expect(terminal.stderrText()).toContain("deprecated");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`" info info-msg"`);
+    expect(terminal.stderrText()).toMatchInlineSnapshot(
+      `" warn Command 'check' is deprecated: old command"`,
+    );
 
     terminal.clear();
     await app.run(["check", "-v"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("mw-debug");
-    expect(terminal.stdoutText()).toContain("debug-msg");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "debug mw-debug
+       info info-msg
+      debug debug-msg"
+    `);
 
     terminal.clear();
     await app.run(["check", "-q"], { terminal });
@@ -80,8 +100,11 @@ describe("built-in strict flags & built-in verbosity", () => {
     terminal.clear();
     await app.run(["bump", "-v", "2.0.0", "--verbose"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("ver=2.0.0");
-    expect(terminal.stdoutText()).toContain("bump-debug");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "debug mw-debug
+       info ver=2.0.0
+      debug bump-debug"
+    `);
 
     const noVerbCli = createTestCli({
       verbosity: false,

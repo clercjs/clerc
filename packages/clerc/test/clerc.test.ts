@@ -43,8 +43,21 @@ describe("cli() integration", () => {
     terminal.clear();
     await app.run(["help", "build"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("test build v1.0.0\nBuild project");
-    expect(terminal.stdoutText()).toContain("-p, --port <number>");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "test build v1.0.0
+      Build project
+
+      USAGE
+        test build [options]
+
+      OPTIONS
+        -p, --port <number>   Port  [default: 3000]
+
+      GLOBAL OPTIONS
+        -q, --quiet           Suppress non-error output
+        -v, --verbose         Enable verbose debug logging
+        -h, --help            Show help"
+    `);
   });
 
   it("supports customizing help header and disabling strictFlags cleanly", async () => {
@@ -57,7 +70,26 @@ describe("cli() integration", () => {
 
     await app.run(["--help"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("=== Custom Banner ===");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "=== Custom Banner ===
+
+      test v1.0.0
+      Test CLI
+
+      USAGE
+        test <command> [options]
+
+      COMMANDS
+        run
+        version         Show version
+        help            Show help for a command
+
+      OPTIONS
+        -q, --quiet     Suppress non-error output
+        -v, --verbose   Enable verbose debug logging
+        -V, --version   Show version
+        -h, --help      Show help"
+    `);
 
     const res = await app.run(["run", "--extra"], { terminal });
 
@@ -82,30 +114,37 @@ describe("cli() integration", () => {
 
     expect(res.ok).toBeFalsy();
     expect(res.exitCode).toBe(2);
-    expect(terminal.stderrText()).toBe(
-      [
-        "error unknown command 'buid'",
-        "",
-        "  tip a similar command exists: 'build'",
-        "",
-        "      For more information, try 'test --help'.",
-      ].join("\n"),
-    );
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error unknown command 'buid'
+
+        tip a similar command exists: 'build'
+
+            For more information, try 'test --help'."
+    `);
 
     terminal.clear();
     const typoHelpRes = await app.run(["buid", "--help"], { terminal });
 
     expect(typoHelpRes.ok).toBeFalsy();
-    expect(terminal.stderrText()).toContain("unknown command 'buid'");
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error unknown command 'buid'
+
+        tip a similar command exists: 'build'
+
+            For more information, try 'test --help'."
+    `);
 
     terminal.clear();
     const typoFlagRes = await app.run(["buid", "--port", "8080"], { terminal });
 
     expect(typoFlagRes.ok).toBeFalsy();
-    expect(terminal.stderrText()).toContain("unknown command 'buid'");
-    expect(terminal.stderrText()).toContain(
-      "a similar command exists: 'build'",
-    );
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error unknown command 'buid'
+
+        tip a similar command exists: 'build'
+
+            For more information, try 'test --help'."
+    `);
 
     terminal.clear();
     const nestedHelpTypo = await app.run(["help", "db", "migrat"], {
@@ -113,9 +152,13 @@ describe("cli() integration", () => {
     });
 
     expect(nestedHelpTypo.ok).toBeFalsy();
-    expect(terminal.stderrText()).toContain(
-      "a similar command exists: 'db migrate'",
-    );
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error unknown command 'db migrat'
+
+        tip a similar command exists: 'db migrate'
+
+            For more information, try 'test help --help'."
+    `);
   });
 
   it("renders custom ClercError diagnostics and builds help documents", async () => {
@@ -130,17 +173,15 @@ describe("cli() integration", () => {
 
     expect(
       formatDiagnostic(customErr, { theme: createTheme(false), name: "test" }),
-    ).toBe(
-      [
-        "error missing target",
-        "",
-        "  tip pass 'staging' or 'prod'",
-        "",
-        "usage test deploy <env>",
-        "",
-        "      For more information, try 'test --help'.",
-      ].join("\n"),
-    );
+    ).toMatchInlineSnapshot(`
+      "error missing target
+
+        tip pass 'staging' or 'prod'
+
+      usage test deploy <env>
+
+            For more information, try 'test --help'."
+    `);
 
     const doc = await buildHelpDocument(app.buildModel());
 
@@ -162,29 +203,36 @@ describe("cli() integration", () => {
 
     expect(extraRes.ok).toBeFalsy();
     expect(extraRes.exitCode).toBe(2);
-    expect(terminal.stderrText()).toBe(
-      [
-        "error unexpected argument: 's'",
-        "",
-        "usage test deploy [options] <env>",
-        "",
-        "      For more information, try 'test deploy --help'.",
-      ].join("\n"),
-    );
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error unexpected argument: 's'
+
+      usage test deploy [options] <env>
+
+            For more information, try 'test deploy --help'."
+    `);
 
     terminal.clear();
     const typoEnumRes = await app.run(["deploy", "pros"], { terminal });
 
     expect(typoEnumRes.ok).toBeFalsy();
-    expect(terminal.stderrText()).toContain("invalid value 'pros' for '<env>'");
-    expect(terminal.stderrText()).toContain(
-      "tip a similar value exists: 'prod'",
-    );
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error invalid value 'pros' for '<env>'
+            expected one of: 'staging', 'prod'
+
+        tip a similar value exists: 'prod'
+
+            For more information, try 'test deploy --help'."
+    `);
 
     terminal.clear();
     const farEnumRes = await app.run(["deploy", "qa"], { terminal });
 
     expect(farEnumRes.ok).toBeFalsy();
-    expect(terminal.stderrText()).not.toContain("a similar value exists");
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error invalid value 'qa' for '<env>'
+            expected one of: 'staging', 'prod'
+
+            For more information, try 'test deploy --help'."
+    `);
   });
 });

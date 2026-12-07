@@ -333,23 +333,60 @@ describe("Combinator composition (cli, command, middleware, group, use)", () => 
     // Root --help does NOT leak scoped flags and groups commands cleanly
     terminal.clear();
     await app.run(["--help"], { terminal });
-    const rootHelp = terminal.stdoutText();
 
-    expect(rootHelp).toContain("ADMINISTRATION");
-    expect(rootHelp).toContain("SERVER");
-    expect(rootHelp).not.toContain("--server");
-    expect(rootHelp).not.toContain("--db");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "uptarn v1.0.0
+
+      USAGE
+        uptarn <command> [options]
+
+      ADMINISTRATION
+        status     Show status
+        node (n)   Manage nodes
+
+      SERVER
+        serve      Start hub
+
+      OTHER COMMANDS
+        pr         Manage pull requests
+        version    Show version
+        help       Show help for a command
+
+      OPTIONS
+            --config <string>   [default: uptarn.toml]
+        -q, --quiet             Suppress non-error output
+        -v, --verbose           Enable verbose debug logging
+        -V, --version           Show version
+        -h, --help              Show help"
+    `);
 
     // Node --help marks ls [default] and shows scoped flags without leaking ADMINISTRATION group
     terminal.clear();
     await app.run(["node", "--help"], { terminal });
-    const nodeHelp = terminal.stdoutText();
 
-    expect(nodeHelp).toContain("Manage nodes");
-    expect(nodeHelp).toContain("[default]");
-    expect(nodeHelp).toContain("CONNECTION & AUTH");
-    expect(nodeHelp).toContain("--server");
-    expect(nodeHelp).not.toContain("ADMINISTRATION");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "uptarn node v1.0.0  alias: n
+      Manage nodes
+
+      USAGE
+        uptarn node [command] [options]
+
+      SUBCOMMANDS
+        ls     List nodes  [default]
+        fail
+
+      CONNECTION & AUTH
+            --server <string>       [required] [env: API_SERVER]
+            --token <string>        [env: API_TOKEN] [one of: --token, --token-file]
+            --token-file <string>   [env: API_TOKEN_FILE]
+                                    [one of: --token, --token-file]
+
+      GLOBAL OPTIONS
+            --config <string>       [default: uptarn.toml]
+        -q, --quiet                 Suppress non-error output
+        -v, --verbose               Enable verbose debug logging
+        -h, --help                  Show help"
+    `);
 
     // Validation guards
     expect(() => cli({ name: "   " })).toThrow(InvalidSchemaError);

@@ -95,8 +95,11 @@ describe("plugin-completions v2", () => {
     terminal.clear();
     await app.run(["complete", "--", "build", "--no-"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("--no-cache\tUse cache");
-    expect(terminal.stdoutText()).toContain("--no-dry-run\tDry run");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "--no-dry-run	Dry run
+      --no-cache	Use cache
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "b", ""], { terminal });
@@ -222,34 +225,33 @@ describe("plugin-completions v2", () => {
     });
 
     await app.run(["complete", "--", "help", ""], { terminal });
-    const topOut = terminal.stdoutText();
 
-    expect(topOut).toContain("deploy\tDeploy application");
-    expect(topOut).toContain("db\tDatabase management");
-    expect(topOut).toContain("completions\tGenerate shell completion scripts");
-    expect(topOut).not.toContain("secret");
-    expect(topOut).not.toContain("unlisted");
-    expect(topOut).not.toContain("complete\t");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "completions	Generate shell completion scripts
+      deploy	Deploy application
+      db	Database management
+      version	Show version
+      help	Show help for a command
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "help", "d"], { terminal });
 
-    expect(terminal.stdoutText()).toBe(
-      ["deploy\tDeploy application", "db\tDatabase management", ":4"].join(
-        "\n",
-      ),
-    );
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "deploy	Deploy application
+      db	Database management
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "help", "db", ""], { terminal });
 
-    expect(terminal.stdoutText()).toBe(
-      [
-        "migrate\tRun pending migrations",
-        "seed\tSeed development data",
-        ":4",
-      ].join("\n"),
-    );
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "migrate	Run pending migrations
+      seed	Seed development data
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "help", "db", "m"], { terminal });
@@ -349,9 +351,11 @@ describe("plugin-completions v2", () => {
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--region", ""], { terminal });
 
-    expect(terminal.stdoutText()).toBe(
-      ["us-east-1\tUS East", "eu-west-1\tEurope", ":4"].join("\n"),
-    );
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "us-east-1	US East
+      eu-west-1	Europe
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--region=eu"], { terminal });
@@ -380,13 +384,11 @@ describe("plugin-completions v2", () => {
     terminal.clear();
     await app.run(["complete", "--", "checkout", ""], { terminal });
 
-    expect(terminal.stdoutText()).toBe(
-      [
-        "main\tDefault branch",
-        "release/v2\tRelease branch",
-        `:${ShellCompDirective.NoFileComp | ShellCompDirective.KeepOrder}`,
-      ].join("\n"),
-    );
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "main	Default branch
+      release/v2	Release branch
+      :36"
+    `);
   });
 
   it("reports structured error when shell type is missing", async () => {
@@ -397,9 +399,13 @@ describe("plugin-completions v2", () => {
 
     expect(res.ok).toBeFalsy();
     expect(res.exitCode).toBe(2);
-    expect(terminal.stderrText()).toContain(
-      "missing required argument '<shell>'",
-    );
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error missing required argument '<shell>'
+
+      usage test completions [command] [options] <shell>
+
+            For more information, try 'test completions --help'."
+    `);
   });
 
   it("omits already-used non-repeatable flags and exclusive conflicts, keeps counters/arrays, and parses default command flags", async () => {
@@ -433,20 +439,27 @@ describe("plugin-completions v2", () => {
     await app.run(["complete", "--", "deploy", "--json", "--quiet", "--"], {
       terminal,
     });
-    const out = terminal.stdoutText();
 
-    expect(out).not.toContain("--json");
-    expect(out).not.toContain("--yaml");
-    expect(out).not.toContain("--quiet");
-    expect(out).toContain("--tags");
-    expect(out).toContain("--verbose");
-    expect(out).toContain("--port");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "--port	Server port
+      --tags	Tags
+      --verbose	Verbose
+      --help	Show help
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "-p", "8080", ""], { terminal });
 
-    expect(terminal.stdoutText()).toContain("staging");
-    expect(terminal.stdoutText()).toContain("prod");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "completions	Generate shell completion scripts
+      deploy
+      version	Show version
+      help	Show help for a command
+      staging
+      prod
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--json", "-p", ""], {
@@ -482,7 +495,12 @@ describe("plugin-completions v2", () => {
 
     await app.run(["complete", "--", "exec", "--"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("--quiet");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "--quiet	Quiet
+      --verbose	Enable verbose debug logging
+      --help	Show help
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "exec", "git", "--"], { terminal });
@@ -492,7 +510,13 @@ describe("plugin-completions v2", () => {
     terminal.clear();
     await app.run(["complete", "--", "dev", "--"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("--config");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "--config	Config file
+      --quiet	Suppress non-error output
+      --verbose	Enable verbose debug logging
+      --help	Show help
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "dev", "--watch", "--"], { terminal });
@@ -502,7 +526,12 @@ describe("plugin-completions v2", () => {
     terminal.clear();
     await app.run(["complete", "--", "run", "prod", "--"], { terminal });
 
-    expect(terminal.stdoutText()).toContain("--verbose");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "--verbose	Verbose
+      --quiet	Suppress non-error output
+      --help	Show help
+      :4"
+    `);
 
     terminal.clear();
     await app.run(["complete", "--", "run", "prod", "app.ts", "--"], {
@@ -536,10 +565,12 @@ describe("plugin-completions v2", () => {
     await app.run(["complete", "--", "pr", "--repo", "org/app", ""], {
       terminal,
     });
-    const out = terminal.stdoutText();
 
-    expect(out).toContain("ls\tList PRs");
-    expect(out).toContain("merge\tMerge PR");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "ls	List PRs
+      merge	Merge PR
+      :4"
+    `);
   });
 
   it.skipIf(!hasShell("fish"))(
@@ -885,14 +916,15 @@ describe("plugin-completions v2", () => {
         terminal: compTerm,
       });
 
-      expect(compTerm.stdoutText()).toContain(
-        "install\tInstall shell completions",
-      );
-      expect(compTerm.stdoutText()).toContain(
-        "uninstall\tRemove installed shell completions",
-      );
-      expect(compTerm.stdoutText()).toContain("fish");
-      expect(compTerm.stdoutText()).toContain("zsh");
+      expect(compTerm.stdoutText()).toMatchInlineSnapshot(`
+        "install	Install shell completions
+        uninstall	Remove installed shell completions
+        zsh
+        bash
+        fish
+        powershell
+        :4"
+      `);
 
       const noShellTerm = createMemoryTerminal({ env: {} });
       const noShellRes = await app.run(["completions", "install"], {
@@ -901,9 +933,11 @@ describe("plugin-completions v2", () => {
 
       expect(noShellRes.ok).toBeFalsy();
       expect(noShellRes.exitCode).toBe(1);
-      expect(noShellTerm.stderrText()).toContain(
-        "could not detect shell from environment",
-      );
+      expect(noShellTerm.stderrText()).toMatchInlineSnapshot(`
+        "error could not detect shell from environment
+
+          tip specify a shell explicitly: 'acme completions install <zsh|bash|fish|powershell>'"
+      `);
 
       const fishEnv = {
         HOME: dir,
@@ -953,7 +987,9 @@ describe("plugin-completions v2", () => {
       });
 
       expect(fishUninstallAgain.ok).toBeTruthy();
-      expect(fishTerm.stdoutText()).toContain("No fish completions found");
+      expect(fishTerm.stdoutText()).toMatchInlineSnapshot(
+        `" info No fish completions found to remove"`,
+      );
 
       const zshDir = join(dir, "zdot");
       const zshRc = join(zshDir, ".zshrc");

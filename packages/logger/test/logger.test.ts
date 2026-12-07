@@ -18,24 +18,20 @@ describe("@clerc/logger", () => {
     log.error("Build failed", "syntax error");
     log.child("db").child("migrate").debug("Query took 1.2ms");
 
-    expect(unicodeTerm.stdoutText()).toBe(
-      [
-        " step Building",
-        "      │ entry: src/index.ts",
-        "      │ minify: true",
-        " info Found 3 files",
-        " done Built",
-        "      │ 12ms",
-        "debug db:migrate › Query took 1.2ms",
-      ].join("\n"),
-    );
-    expect(unicodeTerm.stderrText()).toBe(
-      [
-        " warn Deprecated option",
-        "error Build failed",
-        "      │ syntax error",
-      ].join("\n"),
-    );
+    expect(unicodeTerm.stdoutText()).toMatchInlineSnapshot(`
+      " step Building
+            │ entry: src/index.ts
+            │ minify: true
+       info Found 3 files
+       done Built
+            │ 12ms
+      debug db:migrate › Query took 1.2ms"
+    `);
+    expect(unicodeTerm.stderrText()).toMatchInlineSnapshot(`
+      " warn Deprecated option
+      error Build failed
+            │ syntax error"
+    `);
 
     const boxTerm = createMemoryTerminal({ color: false, unicode: true });
     const boxLog = createLogger({ terminal: boxTerm });
@@ -45,26 +41,34 @@ describe("@clerc/logger", () => {
       "Pass --confirm to publish.",
     );
     boxLog.box.warn("Update available", "Run npm i -g test");
+
+    expect(boxTerm.stdoutText()).toMatchInlineSnapshot(`
+      " info ╭─ Dry run ──────────────────────╮
+            │  No remote resources mutated.  │
+            │  Pass --confirm to publish.    │
+            ╰────────────────────────────────╯"
+    `);
+    expect(boxTerm.stderrText()).toMatchInlineSnapshot(`
+      " warn ╭─ Update available ───╮
+            │  Run npm i -g test   │
+            ╰──────────────────────╯"
+    `);
+
+    boxTerm.clear();
     boxLog.box.error(new TypeError("Invalid port"));
 
-    expect(boxTerm.stdoutText()).toMatch(/^ info ╭─ Dry run /);
-    expect(boxTerm.stdoutText()).toContain(
-      "\n      │  No remote resources mutated.",
-    );
-    expect(boxTerm.stdoutText()).toContain(
-      "\n      │  Pass --confirm to publish.",
-    );
-    expect(boxTerm.stderrText()).toMatch(/^ warn ╭─ Update available /);
-    expect(boxTerm.stderrText()).toContain("\n      │  Run npm i -g test");
-    expect(boxTerm.stderrText()).toContain("error ╭─ Invalid port ");
+    expect(boxTerm.stderrText()).toMatch(/^error ╭─ Invalid port /);
     expect(boxTerm.stderrText()).toContain("│  TypeError: Invalid port");
 
     const asciiTerm = createMemoryTerminal({ color: false, unicode: false });
     const asciiLog = createLogger({ terminal: asciiTerm });
     asciiLog.box.step("ASCII title", "ASCII body");
 
-    expect(asciiTerm.stdoutText()).toMatch(/^ step \+- ASCII title /);
-    expect(asciiTerm.stdoutText()).toContain("\n      |  ASCII body");
+    expect(asciiTerm.stdoutText()).toMatchInlineSnapshot(`
+      " step +- ASCII title --+
+            |  ASCII body    |
+            +----------------+"
+    `);
   });
 
   it("formats Error chains cleanly and inspects objects via node:util", () => {
@@ -78,8 +82,10 @@ describe("@clerc/logger", () => {
       }),
     );
 
-    expect(term.stdoutText()).toContain("debug Resolved config");
-    expect(term.stdoutText()).toContain("port: 3000");
+    expect(term.stdoutText()).toMatchInlineSnapshot(`
+      "debug Resolved config
+            │ { port: 3000, nested: { ok: true } }"
+    `);
     expect(term.stderrText()).toContain("error Invalid port");
     expect(term.stderrText()).toContain("│ TypeError: Invalid port");
     expect(term.stderrText()).toContain("│   at ");
@@ -101,15 +107,13 @@ describe("@clerc/logger", () => {
     const warnEntry = log.warn("Preflight warnings", "Initial check");
     warnEntry.line("Slow upstream response", "Line A\nLine B");
 
-    expect(term.stderrText()).toBe(
-      [
-        " warn Preflight warnings",
-        "      │ Initial check",
-        "      │ Slow upstream response",
-        "      │ Line A",
-        "      │ Line B",
-      ].join("\n"),
-    );
+    expect(term.stderrText()).toMatchInlineSnapshot(`
+      " warn Preflight warnings
+            │ Initial check
+            │ Slow upstream response
+            │ Line A
+            │ Line B"
+    `);
 
     log.level = "info";
     const spin = log.spinner();
@@ -119,15 +123,13 @@ describe("@clerc/logger", () => {
     spin.start("Phase 2");
     spin.stop("Phase 2 done");
 
-    expect(term.stdoutText()).toBe(
-      [
-        " step Phase 1",
-        "      │ checking",
-        " done Phase 1 done",
-        " step Phase 2",
-        " done Phase 2 done",
-      ].join("\n"),
-    );
+    expect(term.stdoutText()).toMatchInlineSnapshot(`
+      " step Phase 1
+            │ checking
+       done Phase 1 done
+       step Phase 2
+       done Phase 2 done"
+    `);
 
     term.clear();
     const out = await log.task("Bundling...", async (s) => {
@@ -137,11 +139,11 @@ describe("@clerc/logger", () => {
     });
 
     expect(out).toBe("Bundled in 40ms");
-    expect(term.stdoutText()).toBe(
-      [" step Bundling...", "      │ 2 chunks", " done Bundled in 40ms"].join(
-        "\n",
-      ),
-    );
+    expect(term.stdoutText()).toMatchInlineSnapshot(`
+      " step Bundling...
+            │ 2 chunks
+       done Bundled in 40ms"
+    `);
 
     term.clear();
 

@@ -139,41 +139,9 @@ describe("@clerc/docgen", () => {
       "acme-db-seed.1",
     ]);
 
-    const rootPage = pages[0].content;
-
-    expect(rootPage).toContain(
-      '.TH "ACME" "1" "2026\\-12\\-07" "acme v2.0.0" "User Commands"',
-    );
-    expect(rootPage).toContain(".SH NAME\nacme \\- Acme deployment toolkit");
-    expect(rootPage).toContain(".SH COMMANDS");
-    expect(rootPage).toContain(".SS Deployment");
-    expect(rootPage).toContain(".SH SEE ALSO");
-    expect(rootPage).toContain("\\fBacme\\-deploy\\fR(1)");
-    expect(rootPage).toContain("\\fBacme\\-db\\fR(1)");
-    expect(rootPage).not.toContain("internal\\-sync");
-    expect(rootPage).not.toContain("acme\\-help");
-
-    const deployPage = pages[1].content;
-
-    expect(deployPage).toContain('.TH "ACME\\-DEPLOY" "1"');
-    expect(deployPage).toContain("C:\\\\path");
-    expect(deployPage).toContain("\\&.leading\\-dot note");
-    expect(deployPage).toContain(".SH ARGUMENTS");
-    expect(deployPage).toContain("\\fI<env>\\fR");
-    expect(deployPage).toContain("\\fB\\-p, \\-\\-port <1..65535>\\fR");
-    expect(deployPage).toContain("\\fB\\-\\-no\\-cache\\fR");
-    expect(deployPage).toContain("\\fB\\-\\-inspect[=<number>]\\fR");
-    expect(deployPage).toContain("conflicts: \\-\\-yaml");
-    expect(deployPage).toContain("deprecated: use \\-\\-port instead");
-    expect(deployPage).toContain(".SH GLOBAL OPTIONS");
-    expect(deployPage).toContain(".SH ENVIRONMENT");
-    expect(deployPage).toContain("\\fBDEPLOY_ENV\\fR");
-    expect(deployPage).toContain("\\fBPORT\\fR");
-    expect(deployPage).toContain("\\fBACME_TOKEN\\fR");
-    expect(deployPage).toContain(".SH EXAMPLES");
-    expect(deployPage).toContain(".SH NOTES");
-    expect(deployPage).toContain(".SH AUTHORS");
-    expect(deployPage).toContain("\\fBacme\\fR(1)");
+    expect(pages[0].content).toMatchSnapshot("man: root");
+    expect(pages[1].content).toMatchSnapshot("man: deploy");
+    expect(pages[2].content).toMatchSnapshot("man: db");
   });
 
   it("renders multi-page and single-page Markdown docs with frontmatter, links, and table escaping", async () => {
@@ -191,40 +159,14 @@ describe("@clerc/docgen", () => {
       "db-seed",
     ]);
 
-    const rootMd = pages[0].content;
-
-    expect(rootMd).toMatch(
-      /^---\ntitle: "acme"\ndescription: "Acme deployment toolkit"\n---/,
-    );
-    expect(rootMd).toContain("[`deploy`](./deploy)");
-    expect(rootMd).toContain("[`db`](./db)");
-    expect(rootMd).toContain("Deploy service \\| handle");
-    expect(rootMd).not.toContain("internal-sync");
-    expect(rootMd).not.toContain("`help`");
-
-    const deployMd = pages[1].content;
-
-    expect(deployMd).toContain("# `acme deploy`");
-    expect(deployMd).toContain("Deploy service | handle");
-    expect(deployMd).toContain(
-      "| `<env>` | `staging\\|prod` | — | `DEPLOY_ENV` | Target environment |",
-    );
-    expect(deployMd).toContain("`-p, --port <1..65535>`");
-    expect(deployMd).toContain("`--no-cache`");
-    expect(deployMd).toContain("`--inspect[=<number>]`");
-    expect(deployMd).toContain("conflicts: --yaml");
-    expect(deployMd).toContain("## Global Options");
-    expect(deployMd).toContain("## Examples");
-    expect(deployMd).toContain("## Notes");
+    expect(pages[0].content).toMatchSnapshot("markdown: root");
+    expect(pages[1].content).toMatchSnapshot("markdown: deploy");
 
     const single = await renderSingleMarkdown(app.buildModel(), {
       headingLevel: 2,
     });
 
-    expect(single).toContain("## `acme`");
-    expect(single).toContain("### `acme deploy`");
-    expect(single).toContain("[`deploy`](#acme-deploy)");
-    expect(single).toContain("[`migrate`](#acme-db-migrate)");
+    expect(single).toMatchSnapshot("markdown: single-page");
   });
 
   it("writes man and markdown files to disk and respects filter and unknown command errors", async () => {
@@ -241,8 +183,11 @@ describe("@clerc/docgen", () => {
       "acme.1",
       "acme-deploy.1",
     ]);
-    await expect(readFile(manPaths[1], "utf8")).resolves.toContain(
-      '.TH "ACME\\-DEPLOY"',
+    await expect(readFile(manPaths[0], "utf8")).resolves.not.toContain(
+      "acme\\-db",
+    );
+    await expect(readFile(manPaths[1], "utf8")).resolves.toBe(
+      await renderManPage(app, ["deploy"], { date: "2026-12-07" }),
     );
 
     const mdPaths = await generateMarkdownDocs(app, path.join(outDir, "md"), {
@@ -256,19 +201,15 @@ describe("@clerc/docgen", () => {
       "db-migrate.md",
       "db-seed.md",
     ]);
-    await expect(readFile(mdPaths[0], "utf8")).resolves.toContain(
-      "generated: true",
+    await expect(readFile(mdPaths[0], "utf8")).resolves.toMatch(
+      /^---\ntitle: "acme"\ngenerated: true\n---\n/,
     );
 
-    const singleDeployMan = await renderManPage(app, ["deploy"], {
-      date: "2026-12-07",
-    });
+    const mdPages = await buildMarkdownDocs(app);
 
-    expect(singleDeployMan).toContain('.TH "ACME\\-DEPLOY"');
-
-    const singleDeployMd = await renderMarkdown(app, ["deploy"]);
-
-    expect(singleDeployMd).toContain("# `acme deploy`");
+    await expect(renderMarkdown(app, ["deploy"])).resolves.toBe(
+      mdPages[1].content,
+    );
 
     await expect(renderManPage(app, ["missing"])).rejects.toThrow(
       'Command "missing" was not found in CLI "acme".',

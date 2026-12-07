@@ -221,20 +221,41 @@ describe("Clerc execution pipeline", () => {
     expect(customFail.ok).toBeFalsy();
     expect(customFail.exitCode).toBe(2);
     expect(middlewareRan).toBeFalsy();
-    expect(customFailTerm.stderrText()).toContain(
-      "ports below 1024 require --sudo",
-    );
-    expect(customFailTerm.stderrText()).toContain(
-      "usage test deploy [options] [env]",
-    );
+    expect(customFailTerm.stderrText()).toMatchInlineSnapshot(`
+      "error ports below 1024 require --sudo
+
+      usage test deploy [options] [env]
+
+            For more information, try 'test deploy --help'."
+    `);
 
     // Help renders inline constraint tags on options and never runs checks
     const helpTerm = createMemoryTerminal();
     const helpRes = await app.run(["deploy", "--help"], { terminal: helpTerm });
 
     expect(helpRes.ok).toBeTruthy();
-    expect(helpTerm.stdoutText()).toContain("[conflicts: --yaml]");
-    expect(helpTerm.stdoutText()).toContain("[with: --tls-cert]");
+    expect(helpTerm.stdoutText()).toMatchInlineSnapshot(`
+      "test deploy v1.0.0
+
+      USAGE
+        test deploy [options] [env]
+
+      ARGUMENTS
+        [env]
+
+      OPTIONS
+            --token <string>      [required] [env: DEPLOY_TOKEN]
+            --port <number>
+            --all
+            --sudo
+            --tls-key <string>    [with: --tls-cert]
+            --tls-cert <string>   [with: --tls-key]
+
+      GLOBAL OPTIONS
+            --json                [conflicts: --yaml]
+            --yaml                [conflicts: --json]
+        -h, --help                Show help"
+    `);
 
     // Valid invocation passes all checks and reaches middleware
     const okRes = await app.run(
@@ -295,7 +316,7 @@ describe("Clerc execution pipeline", () => {
 
     expect(res.ok).toBeTruthy();
     expect(ran).toBeTruthy();
-    expect(terminal.stdoutText()).toContain("loaded");
+    expect(terminal.stdoutText()).toBe("loaded");
   });
 
   it("emits deprecation warnings for deprecated commands and flags", async () => {
@@ -313,10 +334,10 @@ describe("Clerc execution pipeline", () => {
 
     await app.run(["old", "--legacy"], { terminal });
 
-    expect(terminal.stderrText()).toContain(
-      "Command 'old' is deprecated: use new instead",
-    );
-    expect(terminal.stderrText()).toContain("Option '--legacy' is deprecated");
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      " warn Command 'old' is deprecated: use new instead
+       warn Option '--legacy' is deprecated"
+    `);
 
     terminal.clear();
     const rootCli = createTestBaseCli({
@@ -326,8 +347,8 @@ describe("Clerc execution pipeline", () => {
     });
     await rootCli.run([], { terminal });
 
-    expect(terminal.stderrText()).toContain(
-      "Command 'legacy-cli' is deprecated: use modern-cli instead",
+    expect(terminal.stderrText()).toMatchInlineSnapshot(
+      `" warn Command 'legacy-cli' is deprecated: use modern-cli instead"`,
     );
   });
 
@@ -612,12 +633,29 @@ describe("Clerc execution pipeline", () => {
 
     const helpTerm = createMemoryTerminal();
     await app.run(["deploy", "--help"], { terminal: helpTerm });
-    const helpText = helpTerm.stdoutText();
 
-    expect(helpText).toContain("-o, --output, --out, --out-file");
-    expect(helpText).toContain("-I, --inspect[=<number>]");
-    expect(helpText).toContain("[default: us-east-1]");
-    expect(helpText).toContain("[env: DEPLOY_TOKEN]");
+    expect(helpTerm.stdoutText()).toMatchInlineSnapshot(`
+      "test deploy v1.0.0
+
+      USAGE
+        test deploy [options] <token> [region] [files...]
+
+      ARGUMENTS
+        <token>                          Auth token  [env: DEPLOY_TOKEN]
+        [region]                         Target region  [default: us-east-1]
+        [files...]                       Entry files
+
+      OPTIONS
+        -o, --output, --out, --out-file <string>
+            --tags <string...>           [env: DEPLOY_TAGS]
+            --nums <number...>
+        -I, --inspect[=<number>]
+            --color[=<string>]           [default: auto]
+            --pattern <string>
+
+      GLOBAL OPTIONS
+        -h, --help                       Show help"
+    `);
 
     const badDelimiterCli = createTestBaseCli({
       commands: [
@@ -711,9 +749,9 @@ describe("Clerc execution pipeline", () => {
     );
 
     expect(aliasTypoRes.ok).toBeFalsy();
-    expect((aliasTypoRes.error as UnknownFlagError).hints).toContain(
+    expect((aliasTypoRes.error as UnknownFlagError).hints).toEqual([
       "a similar option exists: '--out-file'",
-    );
+    ]);
   });
 
   it("validates counter env, keeps ctx.flags clean on parse error, compiles subcommands upfront, and avoids -h collision", async () => {
@@ -793,8 +831,18 @@ describe("Clerc execution pipeline", () => {
 
     await hostCli.run(["connect", "--help"], { terminal: hostTerm });
 
-    expect(hostTerm.stdoutText()).toContain("-h, --host <string>");
-    expect(hostTerm.stdoutText()).toContain("    --help");
+    expect(hostTerm.stdoutText()).toMatchInlineSnapshot(`
+      "test connect v1.0.0
+
+      USAGE
+        test connect [options]
+
+      OPTIONS
+        -h, --host <string>   DB host
+
+      GLOBAL OPTIONS
+            --help            Show help"
+    `);
 
     let rawSnapshot:
       | {
@@ -897,8 +945,10 @@ describe("Clerc execution pipeline", () => {
     expect(authRes.ok).toBeFalsy();
     expect(authRes.exitCode).toBe(1);
     expect((authRes.error as ClercError).code).toBe("ERR_AUTH");
-    expect(terminal.stderrText()).toContain("error not logged in");
-    expect(terminal.stderrText()).not.toContain("--help");
+    expect(terminal.stderrText()).toMatchInlineSnapshot(`
+      "error not logged in
+            Run login first"
+    `);
 
     terminal.clear();
     const simpleRes = await app.run(["simple-fail"], { terminal });

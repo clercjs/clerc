@@ -332,12 +332,11 @@ describe("Types and Standard Schema v1", () => {
 
     expect(missingAuth.ok).toBeFalsy();
     expect(missingAuth.error).toBeInstanceOf(ConstraintError);
-    expect((missingAuth.error as ConstraintError).hints[0]).toContain(
-      "API_TOKEN",
-    );
-    expect((missingAuth.error as ConstraintError).hints[0]).toContain(
-      "API_TOKEN_FILE",
-    );
+    expect((missingAuth.error as ConstraintError).hints).toMatchInlineSnapshot(`
+      [
+        "you can also set API_TOKEN or API_TOKEN_FILE",
+      ]
+    `);
 
     const missingField = await app.run(["edit", "--token", "abc"], {
       terminal,
@@ -353,19 +352,36 @@ describe("Types and Standard Schema v1", () => {
 
     expect(badRange.ok).toBeFalsy();
     expect(badRange.error).toBeInstanceOf(ConstraintError);
-    expect((badRange.error as ConstraintError).detail).toContain(
-      "min=400, max=200",
+    expect((badRange.error as ConstraintError).detail).toBe(
+      "got min=400, max=200",
     );
-    expect((badRange.error as ConstraintError).hints).toContain(
+    expect((badRange.error as ConstraintError).hints).toEqual([
       "pass a status-max >= status-min",
-    );
+    ]);
 
     terminal.clear();
     await app.run(["edit", "--help"], { terminal });
-    const help = terminal.stdoutText();
 
-    expect(help).toContain("MONITOR FIELDS  [at least one]");
-    expect(help).toContain("[one of: --token, --token-file]");
-    expect(help).not.toContain("NOTES");
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      "test edit v1.0.0
+
+      USAGE
+        test edit [options]
+
+      OPTIONS
+            --token <string>          [env: API_TOKEN] [one of: --token, --token-file]
+            --token-file <string>     [env: API_TOKEN_FILE]
+                                      [one of: --token, --token-file]
+
+      MONITOR FIELDS  [at least one]
+            --name <string>
+            --url <string>
+            --status-min <100..599>
+            --status-max <100..599>
+            --body <string>
+
+      GLOBAL OPTIONS
+        -h, --help                    Show help"
+    `);
   });
 });

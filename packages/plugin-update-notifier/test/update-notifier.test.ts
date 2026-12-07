@@ -51,16 +51,21 @@ describe("@clerc/plugin-update-notifier", () => {
 
     await app.run(["run"], { terminal });
 
+    const firstBanner = terminal.stderrText();
+
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(terminal.stderrText()).toContain("Update available: 2.0.0 → 2.1.0");
-    expect(terminal.stderrText()).toContain("Run npm i -g acme-cli to update");
+    expect(firstBanner).toMatchInlineSnapshot(`
+      " warn ╭─ Update available: 2.0.0 → 2.1.0 ──╮
+            │  Run npm i -g acme-cli to update   │
+            ╰────────────────────────────────────╯"
+    `);
 
     terminal.clear();
     currentTime += 10_000;
     await app.run(["run"], { terminal });
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(terminal.stderrText()).toContain("Update available: 2.0.0 → 2.1.0");
+    expect(terminal.stderrText()).toBe(firstBanner);
 
     terminal.clear();
     await app.run(["run", "-q"], { terminal });
@@ -93,8 +98,10 @@ describe("@clerc/plugin-update-notifier", () => {
     });
     await preCli.run(["run"], { terminal: preTerm });
 
-    expect(preTerm.stderrText()).toContain(
-      "Update available: 2.1.0-beta.1 → 2.1.0",
-    );
+    expect(preTerm.stderrText()).toMatchInlineSnapshot(`
+      " warn ╭─ Update available: 2.1.0-beta.1 → 2.1.0 ─╮
+            │  Run npm i -g acme-cli to update         │
+            ╰──────────────────────────────────────────╯"
+    `);
   });
 });

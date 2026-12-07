@@ -187,18 +187,17 @@ describe("@clerc/plugin-mcp", () => {
       },
     });
 
-    expect(okCall?.result).toMatchObject({
-      content: [
-        {
-          type: "text",
-          text: expect.stringContaining(
-            "released beta dry=true strict=false tags=v2,latest extra=--force",
-          ),
-        },
-      ],
-    });
-    expect((okCall?.result as any).content[0].text).toContain("actor=user:ray");
-    expect((okCall?.result as any).isError).toBeUndefined();
+    expect(okCall?.result).toMatchInlineSnapshot(`
+      {
+        "content": [
+          {
+            "text": "actor=user:ray
+      released beta dry=true strict=false tags=v2,latest extra=--force",
+            "type": "text",
+          },
+        ],
+      }
+    `);
 
     const invalidCall = await handler({
       jsonrpc: "2.0",
@@ -210,15 +209,20 @@ describe("@clerc/plugin-mcp", () => {
       },
     });
 
-    expect(invalidCall?.result).toMatchObject({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: expect.stringContaining("expected one of: 'alpha', 'beta'"),
-        },
-      ],
-    });
+    expect(invalidCall?.result).toMatchInlineSnapshot(`
+      {
+        "content": [
+          {
+            "text": "error invalid value 'invalid' for '<channel>'
+            expected one of: 'alpha', 'beta'
+
+            For more information, try 'test release --help'.",
+            "type": "text",
+          },
+        ],
+        "isError": true,
+      }
+    `);
   });
 
   it("exposes ANSI-free CLI overview and command help pages as MCP resources", async () => {
@@ -252,11 +256,29 @@ describe("@clerc/plugin-mcp", () => {
       params: { uri: "cli://test/help" },
     });
 
-    expect((rootHelp?.result as any).contents[0]).toMatchObject({
-      uri: "cli://test/help",
-      mimeType: "text/plain",
-      text: expect.stringContaining("test v1.0.0\nTest CLI"),
-    });
+    expect((rootHelp?.result as any).contents[0]).toMatchInlineSnapshot(`
+      {
+        "mimeType": "text/plain",
+        "text": "test v1.0.0
+      Test CLI
+
+      USAGE
+        test <command> [options]
+
+      COMMANDS
+        mcp              Start an MCP stdio server exposing CLI commands as tools
+        db
+        version          Show version
+        help             Show help for a command
+
+      OPTIONS
+        -q, --quiet      Suppress non-error output
+        -v, --verbose    Enable verbose debug logging
+        -V, --version    Show version
+        -h, --help       Show help",
+        "uri": "cli://test/help",
+      }
+    `);
 
     const cmdHelp = await handler({
       jsonrpc: "2.0",
@@ -265,10 +287,25 @@ describe("@clerc/plugin-mcp", () => {
       params: { uri: "cli://test/commands/db/migrate" },
     });
 
-    expect((cmdHelp?.result as any).contents[0].text).toContain(
-      "test db migrate v1.0.0\nRun database migrations",
-    );
-    expect((cmdHelp?.result as any).contents[0].text).toContain("--force");
+    expect((cmdHelp?.result as any).contents[0]).toMatchInlineSnapshot(`
+      {
+        "mimeType": "text/plain",
+        "text": "test db migrate v1.0.0
+      Run database migrations
+
+      USAGE
+        test db migrate [options]
+
+      OPTIONS
+            --force      Skip prompt
+
+      GLOBAL OPTIONS
+        -q, --quiet      Suppress non-error output
+        -v, --verbose    Enable verbose debug logging
+        -h, --help       Show help",
+        "uri": "cli://test/commands/db/migrate",
+      }
+    `);
   });
 
   it("serves newline-delimited JSON-RPC over stdio when invoked as 'mcp' command", async () => {
@@ -313,7 +350,7 @@ describe("@clerc/plugin-mcp", () => {
 
     expect(responses).toHaveLength(2);
     expect(responses[0]).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
-    expect(responses[1].result.content[0].text).toContain("Hello, MCP!");
+    expect(responses[1].result.content[0].text).toBe("Hello, MCP!");
   });
 
   it("handles dash-prefixed positional args safely, exports combinator constraints, and rejects duplicate MCP tool names", async () => {

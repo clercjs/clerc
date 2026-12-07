@@ -1,0 +1,463 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`@clerc/docgen > renders multi-page and single-page Markdown docs with frontmatter, links, and table escaping > markdown: deploy 1`] = `
+"---
+title: "acme deploy"
+description: "Deploy service | handle .dot and 'quote and C:\\\\path"
+---
+
+# \`acme deploy\`
+
+Deploy service | handle .dot and 'quote and C:\\path
+
+**Aliases:** \`d\`
+
+## Usage
+
+\`\`\`sh
+acme deploy [options] <env> [region]
+\`\`\`
+
+## Arguments
+
+| Argument | Type | Default | Env | Description |
+| --- | --- | --- | --- | --- |
+| \`<env>\` | \`staging\\|prod\` | — | \`DEPLOY_ENV\` | Target environment |
+| \`[region]\` | — | \`us-east-1\` | — | Cloud region |
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| \`-p, --port <1..65535>\` | Server port _default: 3000; env: PORT_ |
+| \`--no-cache\` | Use build cache _default: true_ |
+| \`--inspect[=<number>]\` | Enable inspector |
+| \`--legacy\` | Legacy option _deprecated: use --port instead_ |
+| \`--json\` | Output JSON _conflicts: --yaml_ |
+| \`--yaml\` | Output YAML _conflicts: --json_ |
+
+## Global Options
+
+| Option | Description |
+| --- | --- |
+| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`-q, --quiet\` | Suppress non-error output |
+| \`-v, --verbose\` | Enable verbose debug logging |
+| \`-h, --help\` | Show help |
+
+## Examples
+
+Deploy to production
+
+\`\`\`sh
+$ acme deploy prod --port 8080
+\`\`\`
+
+\`\`\`sh
+$ acme deploy staging --json
+\`\`\`
+
+## Notes
+
+- .leading-dot note
+- Requires valid credentials.
+"
+`;
+
+exports[`@clerc/docgen > renders multi-page and single-page Markdown docs with frontmatter, links, and table escaping > markdown: root 1`] = `
+"---
+title: "acme"
+description: "Acme deployment toolkit"
+---
+
+# \`acme\`
+
+Acme deployment toolkit
+
+## Usage
+
+\`\`\`sh
+acme <command> [options]
+\`\`\`
+
+## Commands
+
+### Deployment
+
+| Command | Description |
+| --- | --- |
+| [\`deploy\`](./deploy) (\`d\`) | Deploy service \\| handle .dot and 'quote and C:\\path |
+
+### Other Commands
+
+| Command | Description |
+| --- | --- |
+| [\`db\`](./db) | Database operations |
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`-q, --quiet\` | Suppress non-error output |
+| \`-v, --verbose\` | Enable verbose debug logging |
+| \`-V, --version\` | Show version |
+| \`-h, --help\` | Show help |
+"
+`;
+
+exports[`@clerc/docgen > renders multi-page and single-page Markdown docs with frontmatter, links, and table escaping > markdown: single-page 1`] = `
+"## \`acme\`
+
+Acme deployment toolkit
+
+### Usage
+
+\`\`\`sh
+acme <command> [options]
+\`\`\`
+
+### Commands
+
+#### Deployment
+
+| Command | Description |
+| --- | --- |
+| [\`deploy\`](#acme-deploy) (\`d\`) | Deploy service \\| handle .dot and 'quote and C:\\path |
+
+#### Other Commands
+
+| Command | Description |
+| --- | --- |
+| [\`db\`](#acme-db) | Database operations |
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`-q, --quiet\` | Suppress non-error output |
+| \`-v, --verbose\` | Enable verbose debug logging |
+| \`-V, --version\` | Show version |
+| \`-h, --help\` | Show help |
+
+---
+
+### \`acme deploy\`
+
+Deploy service | handle .dot and 'quote and C:\\path
+
+**Aliases:** \`d\`
+
+#### Usage
+
+\`\`\`sh
+acme deploy [options] <env> [region]
+\`\`\`
+
+#### Arguments
+
+| Argument | Type | Default | Env | Description |
+| --- | --- | --- | --- | --- |
+| \`<env>\` | \`staging\\|prod\` | — | \`DEPLOY_ENV\` | Target environment |
+| \`[region]\` | — | \`us-east-1\` | — | Cloud region |
+
+#### Options
+
+| Option | Description |
+| --- | --- |
+| \`-p, --port <1..65535>\` | Server port _default: 3000; env: PORT_ |
+| \`--no-cache\` | Use build cache _default: true_ |
+| \`--inspect[=<number>]\` | Enable inspector |
+| \`--legacy\` | Legacy option _deprecated: use --port instead_ |
+| \`--json\` | Output JSON _conflicts: --yaml_ |
+| \`--yaml\` | Output YAML _conflicts: --json_ |
+
+#### Global Options
+
+| Option | Description |
+| --- | --- |
+| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`-q, --quiet\` | Suppress non-error output |
+| \`-v, --verbose\` | Enable verbose debug logging |
+| \`-h, --help\` | Show help |
+
+#### Examples
+
+Deploy to production
+
+\`\`\`sh
+$ acme deploy prod --port 8080
+\`\`\`
+
+\`\`\`sh
+$ acme deploy staging --json
+\`\`\`
+
+#### Notes
+
+- .leading-dot note
+- Requires valid credentials.
+
+---
+
+### \`acme db\`
+
+Database operations
+
+#### Usage
+
+\`\`\`sh
+acme db [command] [options]
+\`\`\`
+
+#### Subcommands
+
+| Command | Description |
+| --- | --- |
+| [\`migrate\`](#acme-db-migrate) (\`m\`) | Run database migrations _default_ |
+| [\`seed\`](#acme-db-seed) | Seed development records |
+
+#### Options
+
+| Option | Description |
+| --- | --- |
+| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`-q, --quiet\` | Suppress non-error output |
+| \`-v, --verbose\` | Enable verbose debug logging |
+| \`-h, --help\` | Show help |
+
+---
+
+### \`acme db migrate\`
+
+Run database migrations
+
+**Aliases:** \`m\`
+
+#### Usage
+
+\`\`\`sh
+acme db migrate [options]
+\`\`\`
+
+#### Options
+
+| Option | Description |
+| --- | --- |
+| \`-s, --steps <>=1>\` | Maximum migration steps |
+
+#### Global Options
+
+| Option | Description |
+| --- | --- |
+| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`-q, --quiet\` | Suppress non-error output |
+| \`-v, --verbose\` | Enable verbose debug logging |
+| \`-h, --help\` | Show help |
+
+---
+
+### \`acme db seed\`
+
+Seed development records
+
+#### Usage
+
+\`\`\`sh
+acme db seed [options]
+\`\`\`
+
+#### Options
+
+| Option | Description |
+| --- | --- |
+| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`-q, --quiet\` | Suppress non-error output |
+| \`-v, --verbose\` | Enable verbose debug logging |
+| \`-h, --help\` | Show help |
+"
+`;
+
+exports[`@clerc/docgen > renders roff man(7) pages with escaping, environment, and see-also cross-references > man: db 1`] = `
+".TH "ACME\\-DB" "1" "2026\\-12\\-07" "acme v2.0.0" "User Commands"
+.SH NAME
+acme\\-db \\- Database operations
+.SH SYNOPSIS
+\\fBacme db\\fR [\\fIcommand\\fR] [\\fIoptions\\fR]
+.SH DESCRIPTION
+Database operations
+.SH SUBCOMMANDS
+.TP
+\\fBmigrate\\fR, \\fBm\\fR
+Run database migrations
+[default]
+.TP
+\\fBseed\\fR
+Seed development records
+.SH OPTIONS
+.TP
+\\fB\\-\\-token <string>\\fR
+API token
+[env: ACME_TOKEN]
+.TP
+\\fB\\-q, \\-\\-quiet\\fR
+Suppress non\\-error output
+.TP
+\\fB\\-v, \\-\\-verbose\\fR
+Enable verbose debug logging
+.TP
+\\fB\\-h, \\-\\-help\\fR
+Show help
+.SH ENVIRONMENT
+.TP
+\\fBACME_TOKEN\\fR
+API token (binds to \\fB\\-\\-token\\fR)
+.SH SEE ALSO
+\\fBacme\\fR(1), \\fBacme\\-db\\-migrate\\fR(1), \\fBacme\\-db\\-seed\\fR(1), https://clerc.so1ve.dev
+.SH AUTHORS
+.PP
+Clerc Maintainers
+"
+`;
+
+exports[`@clerc/docgen > renders roff man(7) pages with escaping, environment, and see-also cross-references > man: deploy 1`] = `
+".TH "ACME\\-DEPLOY" "1" "2026\\-12\\-07" "acme v2.0.0" "User Commands"
+.SH NAME
+acme\\-deploy \\- Deploy service | handle .dot and 'quote and C:\\\\path
+.SH SYNOPSIS
+\\fBacme deploy\\fR [\\fIoptions\\fR] \\fI<env>\\fR \\fI[region]\\fR
+.SH DESCRIPTION
+Deploy service | handle .dot and 'quote and C:\\\\path
+.PP
+Aliases: \\fBd\\fR
+.SH ARGUMENTS
+.TP
+\\fI<env>\\fR
+Target environment
+[staging|prod; env: DEPLOY_ENV]
+.TP
+\\fI[region]\\fR
+Cloud region
+[default: us\\-east\\-1]
+.SH OPTIONS
+.TP
+\\fB\\-p, \\-\\-port <1..65535>\\fR
+Server port
+[default: 3000; env: PORT]
+.TP
+\\fB\\-\\-no\\-cache\\fR
+Use build cache
+[default: true]
+.TP
+\\fB\\-\\-inspect[=<number>]\\fR
+Enable inspector
+.TP
+\\fB\\-\\-legacy\\fR
+Legacy option
+[deprecated: use \\-\\-port instead]
+.TP
+\\fB\\-\\-json\\fR
+Output JSON
+[conflicts: \\-\\-yaml]
+.TP
+\\fB\\-\\-yaml\\fR
+Output YAML
+[conflicts: \\-\\-json]
+.SH GLOBAL OPTIONS
+.TP
+\\fB\\-\\-token <string>\\fR
+API token
+[env: ACME_TOKEN]
+.TP
+\\fB\\-q, \\-\\-quiet\\fR
+Suppress non\\-error output
+.TP
+\\fB\\-v, \\-\\-verbose\\fR
+Enable verbose debug logging
+.TP
+\\fB\\-h, \\-\\-help\\fR
+Show help
+.SH ENVIRONMENT
+.TP
+\\fBDEPLOY_ENV\\fR
+Target environment (binds to \\fB<env>\\fR)
+.TP
+\\fBPORT\\fR
+Server port (binds to \\fB\\-\\-port\\fR)
+.TP
+\\fBACME_TOKEN\\fR
+API token (binds to \\fB\\-\\-token\\fR)
+.SH EXAMPLES
+.PP
+Deploy to production
+.PP
+.RS 4
+.nf
+$ acme deploy prod \\-\\-port 8080
+.fi
+.RE
+.PP
+.RS 4
+.nf
+$ acme deploy staging \\-\\-json
+.fi
+.RE
+.SH NOTES
+.PP
+\\&.leading\\-dot note
+.PP
+Requires valid credentials.
+.SH SEE ALSO
+\\fBacme\\fR(1), https://clerc.so1ve.dev
+.SH AUTHORS
+.PP
+Clerc Maintainers
+"
+`;
+
+exports[`@clerc/docgen > renders roff man(7) pages with escaping, environment, and see-also cross-references > man: root 1`] = `
+".TH "ACME" "1" "2026\\-12\\-07" "acme v2.0.0" "User Commands"
+.SH NAME
+acme \\- Acme deployment toolkit
+.SH SYNOPSIS
+\\fBacme\\fR \\fI<command>\\fR [\\fIoptions\\fR]
+.SH DESCRIPTION
+Acme deployment toolkit
+.SH COMMANDS
+.SS Deployment
+.TP
+\\fBdeploy\\fR, \\fBd\\fR
+Deploy service | handle .dot and 'quote and C:\\\\path
+.SS Other Commands
+.TP
+\\fBdb\\fR
+Database operations
+.SH OPTIONS
+.TP
+\\fB\\-\\-token <string>\\fR
+API token
+[env: ACME_TOKEN]
+.TP
+\\fB\\-q, \\-\\-quiet\\fR
+Suppress non\\-error output
+.TP
+\\fB\\-v, \\-\\-verbose\\fR
+Enable verbose debug logging
+.TP
+\\fB\\-V, \\-\\-version\\fR
+Show version
+.TP
+\\fB\\-h, \\-\\-help\\fR
+Show help
+.SH ENVIRONMENT
+.TP
+\\fBACME_TOKEN\\fR
+API token (binds to \\fB\\-\\-token\\fR)
+.SH SEE ALSO
+\\fBacme\\-deploy\\fR(1), \\fBacme\\-db\\fR(1), https://clerc.so1ve.dev
+.SH AUTHORS
+.PP
+Clerc Maintainers
+"
+`;

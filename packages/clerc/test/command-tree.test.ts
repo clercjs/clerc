@@ -59,15 +59,34 @@ describe("CommandTree", () => {
     const nsRes = await app.run(["db"], { terminal: helpTerm });
 
     expect(nsRes.ok).toBeTruthy();
-    expect(helpTerm.stdoutText()).toContain("Database commands");
-    expect(helpTerm.stdoutText()).toContain("db <command>");
-    expect(helpTerm.stdoutText()).toContain("migrate");
+    expect(helpTerm.stdoutText()).toMatchInlineSnapshot(`
+      "test db v1.0.0
+      Database commands
+
+      USAGE
+        test db <command> [options]
+
+      SUBCOMMANDS
+        migrate (m)     Run migrations
+        seed            Seed database
+
+      OPTIONS
+        -q, --quiet     Suppress non-error output
+        -v, --verbose   Enable verbose debug logging
+        -h, --help      Show help"
+    `);
 
     const typoTerm = createMemoryTerminal();
     const typoRes = await app.run(["db", "migrat"], { terminal: typoTerm });
 
     expect(typoRes.ok).toBeFalsy();
-    expect(typoTerm.stderrText()).toContain("db migrate");
+    expect(typoTerm.stderrText()).toMatchInlineSnapshot(`
+      "error unknown command 'db migrat'
+
+        tip a similar command exists: 'db migrate'
+
+            For more information, try 'test db --help'."
+    `);
   });
 
   it("resolves subcommands even when leading global flags precede the command", async () => {
@@ -226,7 +245,13 @@ describe("CommandTree", () => {
 
     expect(typoRes.ok).toBeFalsy();
     expect(typoRes.error).toBeInstanceOf(UnknownCommandError);
-    expect(term.stderrText()).toContain("a similar command exists: 'build'");
+    expect(term.stderrText()).toMatchInlineSnapshot(`
+      "error unknown command 'biuld'
+
+        tip a similar command exists: 'build'
+
+            For more information, try 'vite --help'."
+    `);
 
     term.clear();
     await noArgCli.run(["--version"], { terminal: term });
@@ -236,8 +261,24 @@ describe("CommandTree", () => {
     term.clear();
     await noArgCli.run(["--help"], { terminal: term });
 
-    expect(term.stdoutText()).toContain("USAGE\n  vite [command] [options]");
-    expect(term.stdoutText()).toContain("Start dev server  [default]");
+    expect(term.stdoutText()).toMatchInlineSnapshot(`
+      "vite v1.0.0
+
+      USAGE
+        vite [command] [options]
+
+      COMMANDS
+        build           Build app
+        dev             Start dev server  [default]
+        version         Show version
+        help            Show help for a command
+
+      OPTIONS
+        -q, --quiet     Suppress non-error output
+        -v, --verbose   Enable verbose debug logging
+        -V, --version   Show version
+        -h, --help      Show help"
+    `);
 
     const dirEvents: string[] = [];
     const devWithArgs = command("dev [dir]", {
