@@ -1,18 +1,26 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const packagesDir = path.resolve(import.meta.dirname, "../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+const packagesDir = path.join(repoRoot, "packages");
 
-const workspaceEntries: Readonly<Record<string, string>> = {
-  "clerc": "clerc/src/index.ts",
-  "clerc/prompts": "clerc/src/prompts.ts",
-  "@clerc/logger": "logger/src/index.ts",
-  "@clerc/logger/prompts": "logger/src/prompts.ts",
-  "@clerc/theme": "theme/src/index.ts",
-  "@clerc/plugin-mcp": "plugin-mcp/src/index.ts",
-};
+interface TsconfigBase {
+  readonly compilerOptions?: {
+    readonly paths?: Readonly<Record<string, readonly string[]>>;
+  };
+}
+
+const tsconfig = JSON.parse(
+  readFileSync(path.join(repoRoot, "tsconfig.base.json"), "utf8"),
+) as TsconfigBase;
+const pathEntries = Object.entries(tsconfig.compilerOptions?.paths ?? {});
+// Exact aliases first so subpaths (e.g. `@clerc/ui/prompts`) win over `@clerc/*`
+const orderedPathMappings = [
+  ...pathEntries.filter(([pattern]) => !pattern.includes("*")),
+  ...pathEntries.filter(([pattern]) => pattern.includes("*")),
+];
 
 function isFile(filePath: string): boolean {
   try {
@@ -20,6 +28,44 @@ function isFile(filePath: string): boolean {
   } catch {
     return false;
   }
+}
+
+function matchPathPattern(
+  pattern: string,
+  specifier: string,
+): string | undefined {
+  const starIndex = pattern.indexOf("*");
+  if (starIndex === -1) {
+    return pattern === specifier ? "" : undefined;
+  }
+  const prefix = pattern.slice(0, starIndex);
+  const suffix = pattern.slice(starIndex + 1);
+  if (
+    specifier.length < prefix.length + suffix.length ||
+    !specifier.startsWith(prefix) ||
+    !specifier.endsWith(suffix)
+  ) {
+    return undefined;
+  }
+
+  return specifier.slice(prefix.length, specifier.length - suffix.length);
+}
+
+function resolveWorkspaceEntry(specifier: string): string | undefined {
+  for (const [pattern, targets] of orderedPathMappings) {
+    const captured = matchPathPattern(pattern, specifier);
+    if (captured === undefined) {
+      continue;
+    }
+    for (const target of targets) {
+      const resolved = path.resolve(repoRoot, target.replace("*", captured));
+      if (isFile(resolved)) {
+        return pathToFileURL(resolved).href;
+      }
+    }
+  }
+
+  return undefined;
 }
 
 function resolveTsTarget(basePath: string): string | undefined {
@@ -55,12 +101,9 @@ function resolveParentDir(parentURL: string | undefined): string | undefined {
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    const entry = workspaceEntries[specifier];
-    if (entry) {
-      return {
-        url: pathToFileURL(path.join(packagesDir, entry)).href,
-        shortCircuit: true,
-      };
+    const entryUrl = resolveWorkspaceEntry(specifier);
+    if (entryUrl) {
+      return { url: entryUrl, shortCircuit: true };
     }
 
     if (specifier.startsWith("./") || specifier.startsWith("../")) {
