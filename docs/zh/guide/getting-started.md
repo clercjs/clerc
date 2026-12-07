@@ -110,6 +110,6 @@ await app.runMain();
 | `@clerc/logger`                                                                | 独立终端日志库（已由 `clerc` 重导出为 `ctx.log` 与 `createLogger`）。                            |
 | `@clerc/theme`                                                                 | 零依赖语义化 ANSI 主题与终端能力检测（已由 `clerc` 重导出）。                                    |
 | [`@clerc/plugin-completions`](/zh/official-plugins/plugin-completions)         | 生成并驱动 Bash、Zsh、Fish 与 PowerShell 自动补全（`completions()`）。                           |
-| [`@clerc/plugin-mcp`](/zh/official-plugins/plugin-mcp)                         | 将任意 CLI 暴露为 Model Context Protocol stdio 服务器（`mcp()`）。                               |
+| [`@clerc/plugin-mcp`](/zh/official-plugins/plugin-mcp)                         | 将任意 CLI 暴露为 Model Context Protocol 服务器（`mcp()`），支持 stdio 与 Streamable HTTP。      |
 | [`@clerc/plugin-update-notifier`](/zh/official-plugins/plugin-update-notifier) | 零依赖后台 npm 版本更新检查中间件（`updateNotifier()`）。                                        |
 | [`@clerc/docgen`](/zh/official-plugins/docgen)                                 | 直接从 CLI 定义生成 Unix `man(7)` 手册页与 Markdown 参考文档。                                   |

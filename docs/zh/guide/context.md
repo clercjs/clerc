@@ -130,7 +130,7 @@ const app = cli({
 | ------------- | --------------------------------- | ------- | ---------------------------------------------------------------------------------- |
 | `name`        | `string`                          | `"cli"` | 程序名称，用于 `--help`、`--version`、错误提示、补全脚本与 MCP 服务。              |
 | `version`     | `string`                          | `""`    | 非空时自动启用 `-V, --version` 与 `version` 子命令。                               |
-| `description` | `string`                          | `""`    | CLI 简介，展示在帮助首页与 MCP 资源中。                                            |
+| `description` | `string`                          | `""`    | CLI 简介，展示在帮助首页与 MCP 服务说明中。                                        |
 | `examples`    | `MetaAsyncGetter<ExampleInput[]>` | —       | 根级帮助示例（支持静态数组或 `(meta) => ...` 同步/异步函数）。                     |
 | `notes`       | `MetaAsyncGetter<string[]>`       | —       | 根级帮助说明（支持静态数组或 `(meta) => ...` 同步/异步函数）。                     |
 | `help`        | `boolean \| HelpOptions`          | `true`  | 定制帮助区块、页眉页脚或完整渲染器，也可设为 `false` 关闭。                        |

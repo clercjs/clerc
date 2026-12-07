@@ -112,6 +112,6 @@ Install only what your CLI needs:
 | `@clerc/logger`                                                             | Standalone CLI logger (re-exported by `clerc` as `ctx.log` and `createLogger`).                                  |
 | `@clerc/theme`                                                              | Zero-dependency ANSI styling and terminal capability detection (re-exported by `clerc`).                         |
 | [`@clerc/plugin-completions`](/official-plugins/plugin-completions)         | Shell completion commands (`completions()`) for Bash, Zsh, Fish, and PowerShell.                                 |
-| [`@clerc/plugin-mcp`](/official-plugins/plugin-mcp)                         | Exposes your CLI as a Model Context Protocol stdio server (`mcp()`).                                             |
+| [`@clerc/plugin-mcp`](/official-plugins/plugin-mcp)                         | Exposes your CLI as a Model Context Protocol server (`mcp()`) over stdio and Streamable HTTP.                    |
 | [`@clerc/plugin-update-notifier`](/official-plugins/plugin-update-notifier) | Non-blocking background npm update checker middleware (`updateNotifier()`).                                      |
 | [`@clerc/docgen`](/official-plugins/docgen)                                 | Generates Unix `man(7)` pages and Markdown reference docs from your CLI.                                         |

@@ -4,7 +4,7 @@ title: 约束
 
 # 约束
 
-在 `flags` 中直接通过 `oneOf`、`exclusive`、`together`、`atLeastOne` 组合声明选项约束，并用 `check` 编写跨字段取值校验。同一份定义会同时驱动 **TypeScript 可辨识联合类型收窄**、运行期校验、`--help` 标签、Shell 补全过滤和 MCP JSON Schema 导出。
+在 `flags` 中直接通过 `oneOf`、`exclusive`、`together`、`atLeastOne` 组合声明选项约束，并用 `check` 编写跨字段取值校验。同一份定义会同时驱动 **TypeScript 可辨识联合类型收窄**、运行期校验、`--help` 标签与 Shell 补全过滤。
 
 ## 选项约束组合子
 
@@ -105,4 +105,4 @@ const app = cli({
 - **结构化报错**：校验失败抛出 `ConstraintError`（`code: "ERR_CONSTRAINT"`，退出码 `2`），自动附带关联环境变量提示与当前命令的 `usage` 行。
 - **`--help` 展示**：约束组合子会自动内联渲染为选项标签（如 `[conflicts: --yaml]`、`[with: --tls-cert]`）或分组标题注解（如 `TLS OPTIONS  [together]`）。
 - **`@clerc/plugin-completions`**：`exclusive` 与 `oneOf` 会在伙伴选项出现后自动隐藏互斥选项。
-- **`@clerc/plugin-mcp`**：约束组合子会自动导出为 JSON Schema 的 `dependentRequired` 与 `allOf` 约束。
+- **`@clerc/plugin-mcp`**：工具调用会经过完整的 CLI 解析流程，校验失败时将 `ConstraintError` 诊断作为工具错误返回给 MCP 客户端。

@@ -1,36 +1,61 @@
 # @clerc/plugin-mcp
 
-Expose any Clerc v2 CLI as a zero-dependency **Model Context Protocol (MCP)** stdio server - turning every CLI command into a typed MCP tool and every help page into an MCP resource.
+Expose any [Clerc](https://clerc.so1ve.dev) CLI as an [MCP](https://modelcontextprotocol.io) server over stdio or Streamable HTTP.
+
+## Install
+
+```sh
+pnpm add @clerc/plugin-mcp
+```
 
 ## Usage
 
 ```ts
 import { mcp } from "@clerc/plugin-mcp";
-import { Types, cli, command } from "clerc";
+import { cli, command } from "clerc";
 
-const deploy = command("deploy <env>", {
-  description: "Deploy application",
-  args: { env: Types.Enum("staging", "prod") },
-  flags: {
-    dryRun: { type: Boolean, description: "Preview without deploying" },
-  },
-  run(ctx) {
-    ctx.terminal.stdout(`Deployed to ${ctx.args.env}`);
-  },
-});
-
-const app = cli({
-  name: "acme",
-  version: "2.0.0",
-  description: "Build and deploy apps",
-  commands: [deploy, mcp()],
-});
-
-await app.runMain();
+await cli({
+  name: "demo",
+  version: "1.0.0",
+  commands: [
+    command("greet <name>", {
+      description: "Greet someone",
+      flags: {
+        shout: { type: Boolean, description: "Uppercase the greeting" },
+      },
+      meta: { mcp: { readOnly: true } },
+      run: ({ args, flags }) => {
+        const greeting = `Hello, ${args.name}!`;
+        console.log(flags.shout ? greeting.toUpperCase() : greeting);
+      },
+    }),
+    mcp(),
+  ],
+}).runMain();
 ```
 
-Start the MCP server over stdio:
+`demo mcp` starts the server over stdio. `demo mcp --print-config` prints the client configuration to paste into an MCP client:
 
-```sh
-acme mcp
+```json
+{
+  "mcpServers": {
+    "demo": {
+      "command": "/usr/local/bin/node",
+      "args": ["/path/to/demo.js", "mcp"]
+    }
+  }
+}
 ```
+
+Flags of `demo mcp`:
+
+- `--http` serves Streamable HTTP on `127.0.0.1` instead (`--port` defaults to `3000`)
+- `--cwd <dir>` sets the working directory for commands
+- `--include` and `--exclude` filter exposed commands (a name also covers subcommands)
+- `--read-only` exposes only commands annotated with `meta.mcp.readOnly: true`
+
+See the [documentation](https://clerc.so1ve.dev/official-plugins/plugin-mcp.html) for `meta.mcp` annotations, field schema overrides, and `McpOptions`.
+
+## License
+
+[MIT](../../LICENSE). Made with ❤️ by [Clercjs Team](https://github.com/clercjs).

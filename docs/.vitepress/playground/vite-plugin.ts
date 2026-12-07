@@ -104,7 +104,6 @@ function isWorkspacePackageImporter(importer?: string): boolean {
     normalized.includes("/packages/clerc/") ||
     normalized.includes("/packages/theme/") ||
     normalized.includes("/packages/logger/") ||
-    normalized.includes("/packages/plugin-mcp/") ||
     normalized.includes("/packages/plugin-completions/")
   );
 }

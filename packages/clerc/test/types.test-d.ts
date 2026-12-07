@@ -164,6 +164,36 @@ describe("core combinator static types & discriminated union narrowing", () => {
       },
     });
 
+    command("field-meta [target]", {
+      args: {
+        target: { meta: { mcp: { enabled: false } } },
+      },
+      flags: {
+        token: { type: String, meta: { mcp: { enabled: false } } },
+      },
+    });
+
+    command("bad-arg-meta [target]", {
+      args: {
+        target: {
+          meta: {
+            // @ts-expect-error augmented ArgCustomMeta must reject wrong value types
+            mcp: { enabled: "nope" },
+          },
+        },
+      },
+    });
+
+    command("bad-flag-meta", {
+      // @ts-expect-error augmented FlagCustomMeta must reject wrong value types
+      flags: {
+        token: {
+          type: String,
+          meta: { mcp: { enabled: "nope" } },
+        },
+      },
+    });
+
     const reusableFlags: FlagsDefinition = { debug: Boolean };
     command("reusable", { flags: reusableFlags });
 
