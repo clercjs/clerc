@@ -4,7 +4,7 @@ title: Logger
 
 # Logger
 
-Every Clerc context includes `ctx.log` (powered by `@clerc/logger` and `@clerc/theme`), and you can create standalone loggers anywhere with `createLogger()`.
+Every Clerc context includes `ctx.log` (powered by `@clerc/ui` and `@clerc/theme`), and you can create standalone loggers anywhere with `createLogger()`.
 
 ## Aligned Output and Error Formatting
 

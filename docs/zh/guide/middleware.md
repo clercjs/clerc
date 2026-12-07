@@ -34,7 +34,7 @@ const app = cli({
 
 所有中间件注入的数据统一存放在 `ctx.state` 中，避免与 Clerc 内置的 `ctx.args`、`ctx.flags`、`ctx.log`、`ctx.terminal` 等字段冲突。
 
-使用对象形式 `middleware({ use, flags, check, onError, setup, run })` 时，`setup(ctx)` 直接返回要合并进 `ctx.state` 的对象；无论是同一个中间件自身的 `run(ctx, next)`（方便在 `finally` 中关闭连接），还是所有下游中间件和命令，都会自动获得推导出的 `ctx.state` 类型：
+使用对象形式 `middleware({ use, flags, resolve, check, onError, setup, run })` 时，`setup(ctx)` 直接返回要合并进 `ctx.state` 的对象；无论是同一个中间件自身的 `run(ctx, next)`（方便在 `finally` 中关闭连接），还是所有下游中间件和命令，都会自动获得推导出的 `ctx.state` 类型：
 
 ```ts
 import { cli, command, middleware } from "clerc";
@@ -100,3 +100,7 @@ declare module "clerc" {
   }
 }
 ```
+
+## 校验前的值回填钩子（`resolve`）
+
+在 `middleware({ resolve(ctx) })` 中可以从外部来源（如配置文件或交互式提示）回填尚未提供的参数与选项。该钩子运行在 **CLI/环境变量解析之后、默认值填充与必填/约束校验之前**，严格保证 `CLI > env > resolve 插件（按注册顺序）> default` 的优先级，并提供 `ctx.validateFlag` / `ctx.validateArg` 便于插件在回填前按命令 Schema 即时校验候选值。

@@ -4,7 +4,7 @@ title: 日志
 
 # 日志
 
-每个命令上下文内置 `ctx.log`（由 `@clerc/logger` 和 `@clerc/theme` 驱动），`cli()` 默认挂载 `-q, --quiet` 与 `-v, --verbose` 控制日志级别（若命令自定义了 `-q` 或 `-v` 会自动让位，也可通过 `verbosity: false` 关闭）。你也可以在任意模块中通过 `createLogger()` 独立创建日志器。
+每个命令上下文内置 `ctx.log`（由 `@clerc/ui` 和 `@clerc/theme` 驱动），`cli()` 默认挂载 `-q, --quiet` 与 `-v, --verbose` 控制日志级别（若命令自定义了 `-q` 或 `-v` 会自动让位，也可通过 `verbosity: false` 关闭）。你也可以在任意模块中通过 `createLogger()` 独立创建日志器。
 
 ## 对齐输出与对象、Error 格式化
 
