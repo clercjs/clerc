@@ -207,7 +207,7 @@ test("previews staging deploy", async () => {
 | [`@clerc/logger`](./packages/logger)                                 | CLI logger with aligned word labels, `node:util` object/error formatting, streaming `.line()`, `box`, `spinner`, `task`, and JSON output.                      |
 | [`@clerc/theme`](./packages/theme)                                   | Zero-dependency semantic ANSI theme and terminal color/Unicode detection.                                                                                      |
 | [`@clerc/plugin-completions`](./packages/plugin-completions)         | Zero-dependency shell completions (`completions()`) for Bash, Zsh, Fish, and PowerShell with async context-aware `complete()`.                                 |
-| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | Zero-dependency MCP stdio server (`mcp()`) exposing CLI commands as tools and help pages as resources.                                                         |
+| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | MCP server (`mcp()`) exposing CLI commands as tools over stdio and Streamable HTTP with `--print-config` and `meta.mcp` controls.                              |
 | [`@clerc/plugin-update-notifier`](./packages/plugin-update-notifier) | Zero-dependency background npm update checker middleware (`updateNotifier()`) and banner renderer.                                                             |
 
 ## Documentation and Examples

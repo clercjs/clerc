@@ -1,1310 +1,750 @@
-import { PassThrough } from "node:stream";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { createMemoryTerminal, createTestCli } from "@clerc/test-utils";
-import {
-  Types,
-  atLeastOne,
-  command,
-  exclusive,
-  group,
-  middleware,
-  oneOf,
-  together,
-  use,
-} from "clerc";
+import { createMemoryTerminal } from "@clerc/test-utils";
+import type { CallToolResult } from "@modelcontextprotocol/client";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import type { Cli, Command } from "clerc";
+import { Types, cli, command, getCommandFlags } from "clerc";
 import { describe, expect, it } from "vitest";
 
-import {
-  MCP_PROTOCOL_VERSION,
-  createMcpHandler,
-  listMcpResources,
-  listMcpTools,
-  mcp,
-  serveMcpStdio,
-} from "../src";
+import type { McpOptions } from "../src";
+import { mcp } from "../src";
+import { inlineRunner, spawnRunner } from "../src/runners";
+import { buildCommandSchema } from "../src/schema";
+import { createServer, toToolResult } from "../src/server";
+import { createTools } from "../src/tools";
+
+const fixture = fileURLToPath(new URL("./fixtures/cli.ts", import.meta.url));
+const loader = new URL("./fixtures/loader.ts", import.meta.url).href;
+const { signal } = new AbortController();
+
+const toJsonSchema = (schema: StandardSchemaWithJSON) =>
+  schema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
+
+const textOf = ({ content }: CallToolResult): string =>
+  content.map((block) => (block.type === "text" ? block.text : "")).join("");
+
+const createDemoCli = (options?: McpOptions, extra: Command[] = []): Cli =>
+  cli("[files...]", {
+    name: "demo",
+    description: "Demo CLI",
+    version: "1.0.0",
+    flags: { verbose: { type: Boolean, description: "Verbose output" } },
+    run({ args, terminal }) {
+      terminal.stdout(args.files.join(","));
+    },
+    commands: [
+      mcp(options),
+      command("echo <first> [rest...]", {
+        description: "Print the parsed input",
+        aliases: "e",
+        flags: {
+          upper: { type: Boolean, description: "Uppercase output" },
+          times: { type: Number, default: 1 },
+          tag: { type: String, multiple: true },
+        },
+        meta: { mcp: { readOnly: true } },
+        run({ args, flags, terminal }) {
+          terminal.stdout(JSON.stringify({ parameters: args, flags }));
+        },
+      }),
+      command("remote add <name>", {
+        description: "Add a remote",
+        run() {},
+      }),
+      command("secret", {
+        description: "Never exposed",
+        meta: { mcp: { enabled: false } },
+        run() {},
+      }),
+      command("internal", {
+        description: "Hidden from help",
+        hidden: true,
+        run() {},
+      }),
+      command("hidden", {
+        description: "Hidden from help but exposed",
+        hidden: true,
+        meta: { mcp: { enabled: true, name: "custom" } },
+        run() {},
+      }),
+      command("fail", {
+        description: "Throw an error",
+        run() {
+          throw new Error("Something broke");
+        },
+      }),
+      ...extra,
+    ],
+  });
+
+function schemaOf(item: Command) {
+  const model = cli({ commands: [item] }).buildModel();
+  const node = model.tree.findNode(item.name.split(" "))!;
+
+  return buildCommandSchema(node, getCommandFlags(model, node));
+}
+
+async function connectInMemory(
+  app: Cli,
+  options: McpOptions = {},
+): Promise<Client> {
+  const model = app.buildModel();
+  const server = await createServer(
+    model,
+    createTools(model, options),
+    options,
+    inlineRunner(app.run),
+  );
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(clientTransport);
+
+  return client;
+}
 
 describe("@clerc/plugin-mcp", () => {
-  it("generates typed JSON Schemas from args, flags, Types.*, Standard JSON Schema, and meta.mcp", () => {
-    const emailStandardJsonSchema = {
-      "~standard": {
-        version: 1 as const,
-        vendor: "mock-zod",
-        validate: (v: unknown) => ({ value: String(v) }),
-        jsonSchema: {
-          input: () => ({
-            $schema: "https://json-schema.org/draft/2020-12/schema",
+  describe("command & client config", () => {
+    async function printConfig(argv: string[]): Promise<unknown> {
+      const terminal = createMemoryTerminal();
+      await createDemoCli({ bin: ["node", "cli.js"] }).run(
+        ["mcp", "--print-config", ...argv],
+        { terminal },
+      );
+
+      return JSON.parse(terminal.stdoutText());
+    }
+
+    it("prints stdio and HTTP client configs and opts out of global required flags", async () => {
+      await expect(
+        printConfig(["--cwd=test", "--include=echo,remote", "--read-only"]),
+      ).resolves.toEqual({
+        mcpServers: {
+          demo: {
+            command: "node",
+            args: [
+              "cli.js",
+              "mcp",
+              `--cwd=${path.resolve("test")}`,
+              "--include=echo",
+              "--include=remote",
+              "--read-only",
+            ],
+          },
+        },
+      });
+
+      await expect(printConfig(["--http", "--port=4000"])).resolves.toEqual({
+        mcpServers: {
+          demo: { type: "http", url: "http://127.0.0.1:4000/mcp" },
+        },
+      });
+
+      const terminal = createMemoryTerminal();
+      const secured = cli({
+        name: "secured",
+        version: "1.0.0",
+        flags: { token: { type: String, required: true } },
+        commands: [command("ping", { run() {} }), mcp({ bin: ["secured"] })],
+      });
+      const res = await secured.run(["mcp", "--print-config"], { terminal });
+
+      expect(res.ok).toBeTruthy();
+      expect(JSON.parse(terminal.stdoutText())).toEqual({
+        mcpServers: {
+          secured: { command: "secured", args: ["mcp"] },
+        },
+      });
+    });
+  });
+
+  describe("schema & argv serialization", () => {
+    it("maps flag types, args, field hiding/overrides, global flag shadowing, and rest", () => {
+      const { inputSchema } = schemaOf(
+        command("build", {
+          flags: {
+            name: { type: String, description: "Project name" },
+            count: { type: Number, default: 1 },
+            watch: Boolean,
+            verbose: { type: Types.Counter, description: "Verbosity" },
+            tags: { type: String, multiple: true },
+            format: {
+              type: Types.Enum("json", "yaml"),
+              description: "Output format",
+            },
+            token: { type: String, required: true },
+          },
+        }),
+      );
+
+      expect(toJsonSchema(inputSchema)).toMatchObject({
+        properties: {
+          name: { type: "string", description: "Project name" },
+          count: { type: "number", description: "(default: 1)" },
+          watch: { type: "boolean" },
+          verbose: { type: "integer", minimum: 0, description: "Verbosity" },
+          tags: { type: "array", items: { type: "string" } },
+          format: {
             type: "string",
-            format: "email",
-          }),
+            enum: ["json", "yaml"],
+            description: "Output format",
+          },
+          token: { type: "string" },
         },
-      },
-    };
+        required: ["token"],
+        additionalProperties: false,
+      });
 
-    const app = createTestCli({
-      flags: {
-        verbose: {
-          type: Types.Counter,
-          short: "v",
-          description: "Verbosity level",
+      const copy = schemaOf(
+        command("copy <source> [dest] [sizes...]", {
+          args: { sizes: { type: Number, description: "Sizes" } },
+        }),
+      );
+
+      expect(toJsonSchema(copy.inputSchema)).toMatchObject({
+        properties: {
+          source: { type: "string" },
+          dest: { type: "string" },
+          sizes: {
+            type: "array",
+            items: { type: "number" },
+            description: "Sizes",
+          },
         },
-      },
-      commands: [
-        mcp(),
-        command("deploy <env> [files...]", {
-          description: "Deploy application",
-          args: {
-            env: {
-              type: Types.Enum("staging", "prod"),
-              description: "Target environment",
-            },
-          },
+        required: ["source"],
+      });
+
+      const deploy = schemaOf(
+        command("deploy <env> [region]", {
+          args: { region: { meta: { mcp: { enabled: false } } } },
           flags: {
-            port: {
-              type: Types.Integer({ min: 1, max: 65_535 }),
-              default: 3000,
-              description: "Server port",
-            },
-            dryRun: { type: Boolean, description: "Preview only" },
-            notify: { type: emailStandardJsonSchema, required: true },
-            secret: { type: String, hidden: true },
-          },
-          meta: {
-            mcp: { destructive: true },
-          },
-          run() {},
-        }),
-        command("db migrate", {
-          description: "Run migrations",
-          meta: { mcp: { readOnly: false, idempotent: true } },
-          run() {},
-        }),
-        command("internal", { hidden: true, run() {} }),
-        command("skipped", { meta: { mcp: { enabled: false } }, run() {} }),
-      ],
-    });
-
-    const tools = listMcpTools(app.buildModel());
-
-    expect(tools.map((t) => t.name)).toEqual(["deploy", "db_migrate"]);
-
-    const deployTool = tools[0];
-
-    expect(deployTool.annotations).toEqual({ destructiveHint: true });
-    expect(deployTool.inputSchema.required).toEqual(["env", "notify"]);
-    expect(deployTool.inputSchema.properties).toMatchObject({
-      env: {
-        type: "string",
-        enum: ["staging", "prod"],
-        description: "Target environment",
-      },
-      files: {
-        type: "array",
-        items: { type: "string" },
-      },
-      port: {
-        type: "integer",
-        minimum: 1,
-        maximum: 65_535,
-        default: 3000,
-        description: "Server port",
-      },
-      dryRun: { type: "boolean", description: "Preview only" },
-      notify: { type: "string", format: "email" },
-      verbose: { type: "integer", minimum: 0, description: "Verbosity level" },
-    });
-    expect(deployTool.inputSchema.properties).not.toHaveProperty("secret");
-    expect(deployTool.inputSchema.properties).not.toHaveProperty("help");
-    expect(deployTool.inputSchema.properties).not.toHaveProperty("version");
-  });
-
-  it("executes commands via tools/call through full state middleware + validation pipeline", async () => {
-    const authMw = middleware({
-      flags: { token: { type: String, default: "guest" } },
-      async setup(ctx) {
-        return {
-          actor: await Promise.resolve(`user:${ctx.flags.token}`),
-        };
-      },
-      async run(ctx, next) {
-        ctx.terminal.stdout(`actor=${ctx.state.actor}`);
-        await next();
-      },
-    });
-
-    const app = createTestCli({
-      use: [authMw],
-      commands: [
-        mcp(),
-        command("release <channel> -- [extra...]", {
-          use: [authMw],
-          description: "Publish release",
-          args: { channel: Types.Enum("alpha", "beta") },
-          flags: {
-            tags: { type: String, multiple: true },
-            dryRun: Boolean,
-            strict: { type: Boolean, default: true, negatable: false },
-          },
-          run(ctx) {
-            ctx.terminal.stdout(
-              `released ${ctx.args.channel} dry=${ctx.flags.dryRun} strict=${ctx.flags.strict} tags=${ctx.flags.tags.join(",")} extra=${ctx.args.extra.join(",")}`,
-            );
-          },
-        }),
-      ],
-    });
-
-    const handler = createMcpHandler({
-      model: app.buildModel(),
-      invoke: (input, opts) => app.invoke(input, opts),
-    });
-
-    const init = await handler({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "2025-03-26" },
-    });
-
-    expect(init?.result).toMatchObject({
-      protocolVersion: "2025-03-26",
-      serverInfo: { name: "test", version: "1.0.0" },
-      capabilities: { tools: {}, resources: {} },
-    });
-
-    const notification = await handler({
-      jsonrpc: "2.0",
-      method: "notifications/initialized",
-    });
-
-    expect(notification).toBeNull();
-
-    const okCall = await handler({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: {
-        name: "release",
-        arguments: {
-          channel: "beta",
-          token: "ray",
-          dryRun: true,
-          strict: false,
-          tags: ["v2", "latest"],
-          extra: ["--force"],
-        },
-      },
-    });
-
-    expect(okCall?.result).toMatchInlineSnapshot(`
-      {
-        "content": [
-          {
-            "text": "actor=user:ray
-      released beta dry=true strict=false tags=v2,latest extra=--force",
-            "type": "text",
-          },
-        ],
-      }
-    `);
-
-    const invalidCall = await handler({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: "release",
-        arguments: { channel: "invalid" },
-      },
-    });
-
-    expect(invalidCall?.result).toMatchInlineSnapshot(`
-      {
-        "content": [
-          {
-            "text": "error invalid value 'invalid' for '<channel>'
-            expected one of: 'alpha', 'beta'
-
-            For more information, try 'test release --help'.",
-            "type": "text",
-          },
-        ],
-        "isError": true,
-      }
-    `);
-  });
-
-  it("exposes ANSI-free CLI overview and command help pages as MCP resources", async () => {
-    const app = createTestCli({
-      commands: [
-        mcp(),
-        command("db migrate", {
-          description: "Run database migrations",
-          flags: { force: { type: Boolean, description: "Skip prompt" } },
-          run() {},
-        }),
-      ],
-    });
-
-    const resources = listMcpResources(app.buildModel());
-
-    expect(resources.map((r) => r.uri)).toEqual([
-      "cli://test/help",
-      "cli://test/commands/db/migrate",
-    ]);
-
-    const handler = createMcpHandler({
-      model: app.buildModel(),
-      invoke: (input, opts) => app.invoke(input, opts),
-    });
-
-    const rootHelp = await handler({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "resources/read",
-      params: { uri: "cli://test/help" },
-    });
-
-    expect((rootHelp?.result as any).contents[0]).toMatchInlineSnapshot(`
-      {
-        "mimeType": "text/plain",
-        "text": "test v1.0.0
-      Test CLI
-
-      USAGE
-        test <command> [options]
-
-      COMMANDS
-        mcp              Start an MCP stdio server exposing CLI commands as tools
-        db
-        version          Show version
-        help             Show help for a command
-
-      OPTIONS
-        -q, --quiet      Suppress non-error output
-        -v, --verbose    Enable verbose debug logging
-        -V, --version    Show version
-        -h, --help       Show help",
-        "uri": "cli://test/help",
-      }
-    `);
-
-    const cmdHelp = await handler({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "resources/read",
-      params: { uri: "cli://test/commands/db/migrate" },
-    });
-
-    expect((cmdHelp?.result as any).contents[0]).toMatchInlineSnapshot(`
-      {
-        "mimeType": "text/plain",
-        "text": "test db migrate v1.0.0
-      Run database migrations
-
-      USAGE
-        test db migrate [options]
-
-      OPTIONS
-            --force      Skip prompt
-
-      GLOBAL OPTIONS
-        -q, --quiet      Suppress non-error output
-        -v, --verbose    Enable verbose debug logging
-        -h, --help       Show help",
-        "uri": "cli://test/commands/db/migrate",
-      }
-    `);
-  });
-
-  it("serves newline-delimited JSON-RPC over stdio when invoked as 'mcp' command", async () => {
-    const input = new PassThrough();
-    const output = new PassThrough();
-    const chunks: string[] = [];
-    output.on("data", (chunk) => chunks.push(chunk.toString("utf8")));
-
-    const terminal = createMemoryTerminal();
-    const app = createTestCli({
-      commands: [
-        mcp({ input, output }),
-        command("greet <name>", {
-          description: "Greet someone",
-          run(ctx) {
-            ctx.terminal.stdout(`Hello, ${ctx.args.name}!`);
-          },
-        }),
-      ],
-    });
-
-    const runPromise = app.run(["mcp"], { terminal });
-
-    input.write(
-      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })}\n`,
-    );
-    input.write(
-      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "greet", arguments: { name: "MCP" } } })}\n`,
-    );
-    input.end();
-
-    const res = await runPromise;
-
-    expect(res.ok).toBeTruthy();
-    expect(terminal.stdoutText()).toBe("");
-
-    const responses = chunks
-      .join("")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-
-    expect(responses).toHaveLength(2);
-    expect(responses[0]).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
-    expect(responses[1].result.content[0].text).toBe("Hello, MCP!");
-  });
-
-  it("handles dash-prefixed positional args safely, exports combinator constraints, and rejects duplicate MCP tool names", async () => {
-    const app = createTestCli({
-      commands: [
-        mcp(),
-        command("echo <text>", {
-          flags: { prefix: { type: String } },
-          run(ctx) {
-            ctx.terminal.stdout(
-              ctx.flags.prefix
-                ? `${ctx.flags.prefix}:${ctx.args.text}`
-                : ctx.args.text,
-            );
-          },
-        }),
-      ],
-    });
-
-    const handler = createMcpHandler({
-      model: app.buildModel(),
-      invoke: (input, opts) => app.invoke(input, opts),
-    });
-
-    const res = await handler({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "echo",
-        arguments: { prefix: "-v", text: "--not-a-flag" },
-      },
-    });
-
-    expect((res?.result as any).content[0].text).toBe("-v:--not-a-flag");
-    expect((res?.result as any).isError).toBeUndefined();
-
-    const dupCli = createTestCli({
-      commands: [
-        command("db migrate", { run() {} }),
-        command("db_migrate", { run() {} }),
-      ],
-    });
-
-    const rulesCli = createTestCli({
-      commands: [
-        command("serve", {
-          flags: [
-            exclusive({ json: Boolean }, { yaml: Boolean }),
-            together({ tlsKey: String, tlsCert: String }),
-            oneOf({ token: String }, { tokenFile: String }),
-          ],
-          run() {},
-        }),
-      ],
-    });
-    const [serveTool] = listMcpTools(rulesCli.buildModel());
-
-    expect(serveTool.inputSchema.dependentRequired).toEqual({
-      tlsKey: ["tlsCert"],
-      tlsCert: ["tlsKey"],
-    });
-    expect(serveTool.inputSchema.allOf).toEqual([
-      { not: { required: ["json", "yaml"] } },
-      { anyOf: [{ required: ["token"] }, { required: ["tokenFile"] }] },
-      { not: { required: ["token", "tokenFile"] } },
-    ]);
-
-    expect(() => listMcpTools(dupCli.buildModel())).toThrow(
-      "Duplicate MCP tool name: 'db_migrate'",
-    );
-  });
-
-  it("exports scoped middleware flags, constraints, and array bounds (uniqueItems/minItems/maxItems) into MCP schemas", () => {
-    const adminAuth = middleware({
-      flags: oneOf(
-        { token: { type: String, description: "API token" } },
-        { tokenFile: { type: String, description: "Token file" } },
-      ),
-    });
-
-    const node = command("node", {
-      description: "Manage nodes",
-      commands: [
-        command("order <ids...>", {
-          description: "Order nodes",
-          args: {
-            ids: { unique: true, minItems: 1, maxItems: 10 },
-          },
-          flags: {
-            tags: {
+            token: { type: String, meta: { mcp: { enabled: false } } },
+            debug: { type: Boolean, hidden: true },
+            mode: {
               type: String,
-              multiple: true,
-              unique: true,
-              minItems: 1,
-              maxItems: 5,
-            },
-          },
-          run() {},
-        }),
-      ],
-    });
-
-    const serve = command("serve", {
-      description: "Start server",
-      flags: { db: String },
-      run() {},
-    });
-
-    const app = createTestCli({
-      commands: [
-        mcp(),
-        group("Admin", use([adminAuth], [node])),
-        group("Server", [serve]),
-      ],
-    });
-
-    const tools = listMcpTools(app.buildModel());
-    const orderTool = tools.find((t) => t.name === "node_order")!;
-    const serveTool = tools.find((t) => t.name === "serve")!;
-
-    expect(orderTool.inputSchema.properties.ids).toMatchObject({
-      type: "array",
-      items: { type: "string" },
-      uniqueItems: true,
-      minItems: 1,
-      maxItems: 10,
-    });
-    expect(orderTool.inputSchema.properties.tags).toMatchObject({
-      type: "array",
-      items: { type: "string" },
-      uniqueItems: true,
-      minItems: 1,
-      maxItems: 5,
-    });
-    expect(orderTool.inputSchema.properties.token).toBeDefined();
-    expect(orderTool.inputSchema.properties.db).toBeUndefined();
-    expect(orderTool.inputSchema.allOf).toBeDefined();
-
-    expect(serveTool.inputSchema.properties.db).toBeDefined();
-    expect(serveTool.inputSchema.properties.token).toBeUndefined();
-    expect(serveTool.inputSchema.allOf).toBeUndefined();
-  });
-
-  it("handles optional positional dependencies, arg/flag collisions, implicitValue flags, and ctx.exit()", async () => {
-    const app = createTestCli({
-      commands: [
-        mcp(),
-        command("deploy [env] [region] [zone]", {
-          run(ctx) {
-            ctx.terminal.stdout(
-              `env=${ctx.args.env ?? "-"} region=${ctx.args.region ?? "-"} zone=${ctx.args.zone ?? "-"}`,
-            );
-          },
-        }),
-        command("copy [target]", {
-          flags: {
-            target: { type: String, description: "Target flag" },
-            inspect: {
-              type: Number,
-              implicitValue: 9229,
-              description: "Enable inspector",
-            },
-          },
-          run(ctx) {
-            ctx.terminal.stdout(
-              `arg=${ctx.args.target ?? "-"} flag=${ctx.flags.target ?? "-"} inspect=${ctx.flags.inspect ?? "-"}`,
-            );
-          },
-        }),
-        command("check", {
-          run(ctx) {
-            ctx.log.warn("needs formatting");
-            ctx.exit(1);
-          },
-        }),
-      ],
-    });
-
-    const tools = listMcpTools(app.buildModel());
-    const deployTool = tools.find((t) => t.name === "deploy")!;
-    const copyTool = tools.find((t) => t.name === "copy")!;
-
-    expect(deployTool.inputSchema.dependentRequired).toEqual({
-      region: ["env"],
-      zone: ["env", "region"],
-    });
-    expect(copyTool.inputSchema.properties.target).toEqual({ type: "string" });
-    expect(copyTool.inputSchema.properties.flag_target).toEqual({
-      type: "string",
-      description: "Target flag",
-    });
-    expect(copyTool.inputSchema.properties.inspect).toEqual({
-      anyOf: [{ type: "boolean" }, { type: "number" }],
-      description: "Enable inspector",
-    });
-
-    const handler = createMcpHandler({
-      model: app.buildModel(),
-      invoke: (input, opts) => app.invoke(input, opts),
-    });
-
-    const skippedRes = await handler({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "deploy", arguments: { region: "eu-west-1" } },
-    });
-
-    expect(skippedRes?.error).toEqual({
-      code: -32_602,
-      message:
-        "Cannot provide positional argument 'region' without preceding argument 'env'",
-    });
-
-    const implicitTrueRes = await handler({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: {
-        name: "copy",
-        arguments: { flag_target: "dist", inspect: true },
-      },
-    });
-
-    expect((implicitTrueRes?.result as any).content[0].text).toBe(
-      "arg=- flag=dist inspect=9229",
-    );
-
-    const implicitFalseRes = await handler({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: "copy",
-        arguments: { target: "src", inspect: false },
-      },
-    });
-
-    expect((implicitFalseRes?.result as any).content[0].text).toBe(
-      "arg=src flag=- inspect=-",
-    );
-
-    const implicitNumRes = await handler({
-      jsonrpc: "2.0",
-      id: 4,
-      method: "tools/call",
-      params: {
-        name: "copy",
-        arguments: { inspect: 9230 },
-      },
-    });
-
-    expect((implicitNumRes?.result as any).content[0].text).toBe(
-      "arg=- flag=- inspect=9230",
-    );
-
-    const exitRes = await handler({
-      jsonrpc: "2.0",
-      id: 5,
-      method: "tools/call",
-      params: { name: "check", arguments: {} },
-    });
-
-    expect(exitRes?.result).toEqual({
-      content: [{ type: "text", text: " warn needs formatting" }],
-      isError: true,
-    });
-  });
-
-  it("executes via invoke() without argv ambiguities: -- specs, runnable parents, counters, and object Standard Schemas", async () => {
-    const objectSchema = {
-      "~standard": {
-        version: 1 as const,
-        vendor: "mock-zod",
-        validate: (v: unknown) =>
-          typeof v === "object" && v !== null && !Array.isArray(v)
-            ? { value: v as { host: string; port: number } }
-            : { issues: [{ message: "expected object" }] },
-        jsonSchema: {
-          input: () => ({
-            type: "object",
-            properties: {
-              host: { type: "string" },
-              port: { type: "integer" },
-            },
-            required: ["host", "port"],
-          }),
-        },
-      },
-    };
-
-    const app = createTestCli({
-      commands: [
-        mcp(),
-        command("release <channel> -- [extra...]", {
-          flags: { dryRun: Boolean },
-          run(ctx) {
-            ctx.terminal.stdout(
-              `channel=${ctx.args.channel} dry=${ctx.flags.dryRun} extra=${ctx.args.extra.join(",")}`,
-            );
-          },
-        }),
-        command("exec <cmd> --", {
-          run(ctx) {
-            ctx.terminal.stdout(`cmd=${ctx.args.cmd}`);
-          },
-        }),
-        command("db [action]", {
-          commands: [
-            command("migrate", {
-              aliases: ["m"],
-              run(ctx) {
-                ctx.terminal.stdout("child:migrate");
-              },
-            }),
-          ],
-          run(ctx) {
-            ctx.terminal.stdout(`parent:${ctx.args.action ?? "-"}`);
-          },
-        }),
-        command("log", {
-          flags: atLeastOne({
-            verbose: { type: Types.Counter, env: "LOG_VERBOSE" },
-            quietMode: Boolean,
-          }),
-          run(ctx) {
-            ctx.terminal.stdout(`verbose=${ctx.flags.verbose}`);
-          },
-        }),
-        command("configure", {
-          flags: {
-            target: { type: objectSchema, required: true },
-          },
-          run(ctx) {
-            ctx.terminal.stdout(JSON.stringify(ctx.flags.target));
-          },
-        }),
-      ],
-    });
-
-    const handler = createMcpHandler({
-      model: app.buildModel(),
-      invoke: (input, opts) => app.invoke(input, opts),
-      env: { LOG_VERBOSE: "3" },
-    });
-
-    const dashHelpRes = await handler({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "release",
-        arguments: { channel: "--help", extra: ["--force"] },
-      },
-    });
-
-    expect((dashHelpRes?.result as any).content[0].text).toBe(
-      "channel=--help dry=false extra=--force",
-    );
-    expect((dashHelpRes?.result as any).isError).toBeUndefined();
-
-    const dashPassthroughRes = await handler({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: "exec", arguments: { cmd: "-foo" } },
-    });
-
-    expect((dashPassthroughRes?.result as any).content[0].text).toBe(
-      "cmd=-foo",
-    );
-
-    const parentMigrateRes = await handler({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: { name: "db", arguments: { action: "migrate" } },
-    });
-
-    expect((parentMigrateRes?.result as any).content[0].text).toBe(
-      "parent:migrate",
-    );
-
-    const parentAliasRes = await handler({
-      jsonrpc: "2.0",
-      id: 4,
-      method: "tools/call",
-      params: { name: "db", arguments: { action: "m" } },
-    });
-
-    expect((parentAliasRes?.result as any).content[0].text).toBe("parent:m");
-
-    const zeroCounterRes = await handler({
-      jsonrpc: "2.0",
-      id: 5,
-      method: "tools/call",
-      params: { name: "log", arguments: { verbose: 0 } },
-    });
-
-    expect((zeroCounterRes?.result as any).content[0].text).toBe("verbose=0");
-    expect((zeroCounterRes?.result as any).isError).toBeUndefined();
-
-    const largeCounterRes = await handler({
-      jsonrpc: "2.0",
-      id: 6,
-      method: "tools/call",
-      params: { name: "log", arguments: { verbose: 1_000_000_000 } },
-    });
-
-    expect((largeCounterRes?.result as any).content[0].text).toBe(
-      "verbose=1000000000",
-    );
-
-    for (const badCount of [
-      -1,
-      1.5,
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      "2",
-      true,
-    ]) {
-      const badRes = await handler({
-        jsonrpc: "2.0",
-        id: 7,
-        method: "tools/call",
-        params: { name: "log", arguments: { verbose: badCount } },
-      });
-
-      expect(badRes?.error?.code).toBe(-32_602);
-    }
-
-    const objRes = await handler({
-      jsonrpc: "2.0",
-      id: 8,
-      method: "tools/call",
-      params: {
-        name: "configure",
-        arguments: { target: { host: "db.local", port: 5432 } },
-      },
-    });
-
-    expect((objRes?.result as any).content[0].text).toBe(
-      JSON.stringify({ host: "db.local", port: 5432 }),
-    );
-  });
-
-  it("starts mcp() server cleanly when CLI has global required flags or constraints", async () => {
-    const input = new PassThrough();
-    const output = new PassThrough();
-    const chunks: string[] = [];
-    output.on("data", (chunk) => chunks.push(chunk.toString("utf8")));
-
-    const app = createTestCli({
-      flags: {
-        apiKey: { type: String, required: true, description: "API key" },
-      },
-      commands: [
-        mcp({ input, output }),
-        command("whoami", {
-          run(ctx) {
-            ctx.terminal.stdout(
-              `key=${String((ctx.flags as Record<string, unknown>).apiKey)}`,
-            );
-          },
-        }),
-      ],
-    });
-
-    const runPromise = app.run(["mcp"], { terminal: createMemoryTerminal() });
-
-    input.write(
-      `${JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "whoami", arguments: { apiKey: "secret-123" } },
-      })}\n`,
-    );
-    input.end();
-
-    const res = await runPromise;
-
-    expect(res.ok).toBeTruthy();
-
-    const [rpcRes] = chunks
-      .join("")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-
-    expect(rpcRes.result.content[0].text).toBe("key=secret-123");
-  });
-
-  it("enforces strict argument validation, additionalProperties: false, and null-prototype safety", async () => {
-    const app = createTestCli({
-      commands: [
-        command("deploy <env> [files...]", {
-          flags: {
-            dryRun: Boolean,
-            port: Types.Integer({ min: 1, max: 65_535 }),
-            tags: { type: String, multiple: true },
-            toString: String,
-          },
-          run(ctx) {
-            ctx.terminal.stdout(
-              `env=${ctx.args.env} toString=${ctx.flags.toString ?? "-"}`,
-            );
-          },
-        }),
-        command("proto [constructor]", {
-          run(ctx) {
-            ctx.terminal.stdout(`ctor=${ctx.args.constructor ?? "-"}`);
-          },
-        }),
-      ],
-    });
-
-    const tools = listMcpTools(app.buildModel());
-    const deployTool = tools.find((t) => t.name === "deploy")!;
-
-    expect(
-      Object.hasOwn(deployTool.inputSchema.properties, "toString"),
-    ).toBeTruthy();
-    expect(
-      Object.hasOwn(deployTool.inputSchema.properties, "flag_toString"),
-    ).toBeFalsy();
-
-    const handler = createMcpHandler({
-      model: app.buildModel(),
-      invoke: (input, opts) => app.invoke(input, opts),
-    });
-
-    for (const badArgs of ["bad", 42, true, null, []]) {
-      const res = await handler({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "deploy", arguments: badArgs },
-      });
-
-      expect(res?.error?.code).toBe(-32_602);
-    }
-
-    const unknownKeyRes = await handler({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: "deploy", arguments: { env: "prod", dry_run: true } },
-    });
-
-    expect(unknownKeyRes?.error).toEqual({
-      code: -32_602,
-      message: "Unknown argument: 'dry_run'",
-    });
-
-    const protoKeyRes = await handler({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: "deploy",
-        arguments: JSON.parse('{"env":"prod","__proto__":{"polluted":true}}'),
-      },
-    });
-
-    expect(protoKeyRes?.error).toEqual({
-      code: -32_602,
-      message: "Unknown argument: '__proto__'",
-    });
-
-    for (const badInput of [
-      { env: "prod", dryRun: "true" },
-      { env: "prod", tags: "v1" },
-      { env: "prod", files: "single.txt" },
-    ]) {
-      const res = await handler({
-        jsonrpc: "2.0",
-        id: 4,
-        method: "tools/call",
-        params: { name: "deploy", arguments: badInput },
-      });
-
-      expect(res?.error?.code).toBe(-32_602);
-    }
-
-    for (const domainBadInput of [
-      { env: "prod", tags: [123] },
-      { env: "prod", port: 3.5 },
-      { env: 123 },
-      { env: "prod", files: [1] },
-    ]) {
-      const res = await handler({
-        jsonrpc: "2.0",
-        id: 4,
-        method: "tools/call",
-        params: { name: "deploy", arguments: domainBadInput },
-      });
-
-      expect((res?.result as any).isError).toBeTruthy();
-    }
-
-    const cleanRes = await handler({
-      jsonrpc: "2.0",
-      id: 5,
-      method: "tools/call",
-      params: { name: "deploy", arguments: { env: "prod" } },
-    });
-
-    expect((cleanRes?.result as any).content[0].text).toBe(
-      "env=prod toString=-",
-    );
-
-    const ctorRes = await handler({
-      jsonrpc: "2.0",
-      id: 6,
-      method: "tools/call",
-      params: { name: "proto", arguments: {} },
-    });
-
-    expect((ctorRes?.result as any).content[0].text).toBe("ctor=-");
-  });
-
-  it("conforms to JSON-RPC 2.0 and MCP 2025-03-26: async error catching, id/params validation, version negotiation, -32002, and ANSI stripping", async () => {
-    const app = createTestCli({
-      notes: () => {
-        throw new Error("notes explosion");
-      },
-      onError() {
-        throw new Error("onError crash");
-      },
-      commands: [
-        command("boom", {
-          run() {
-            throw new Error("boom failure");
-          },
-        }),
-        command("ok", {
-          run(ctx) {
-            ctx.terminal.stdout("\x1B[31mcolored\x1B[0m output");
-          },
-        }),
-      ],
-    });
-
-    const handler = createMcpHandler({
-      model: app.buildModel(),
-      invoke: (input, opts) => app.invoke(input, opts),
-    });
-
-    const boomRes = await handler({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "boom", arguments: {} },
-    });
-
-    expect(boomRes).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: { code: -32_603, message: "onError crash" },
-    });
-
-    const notesRes = await handler({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "resources/read",
-      params: { uri: "cli://test/help" },
-    });
-
-    expect(notesRes).toEqual({
-      jsonrpc: "2.0",
-      id: 2,
-      error: { code: -32_603, message: "notes explosion" },
-    });
-
-    const ansiRes = await handler({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: { name: "ok", arguments: {} },
-    });
-
-    expect((ansiRes?.result as any).content[0].text).toBe("colored output");
-
-    const initRes = await handler({
-      jsonrpc: "2.0",
-      id: 4,
-      method: "initialize",
-      params: { protocolVersion: "9999-01-01" },
-    });
-
-    expect((initRes?.result as any).protocolVersion).toBe(MCP_PROTOCOL_VERSION);
-
-    const missingRes = await handler({
-      jsonrpc: "2.0",
-      id: 5,
-      method: "resources/read",
-      params: { uri: "cli://test/commands/missing" },
-    });
-
-    expect(missingRes?.error?.code).toBe(-32_002);
-
-    const notifWithId = await handler({
-      jsonrpc: "2.0",
-      id: 6,
-      method: "notifications/initialized",
-    });
-
-    expect(notifWithId).toEqual({
-      jsonrpc: "2.0",
-      id: 6,
-      error: {
-        code: -32_601,
-        message: "Method not found: 'notifications/initialized'",
-      },
-    });
-
-    const nullIdPing = await handler({
-      jsonrpc: "2.0",
-      id: null,
-      method: "ping",
-    });
-
-    expect(nullIdPing).toEqual({ jsonrpc: "2.0", id: null, result: {} });
-
-    await expect(
-      handler({ jsonrpc: "2.0", id: {} as any, method: "ping" }),
-    ).resolves.toEqual({
-      jsonrpc: "2.0",
-      id: null,
-      error: { code: -32_600, message: "Invalid Request" },
-    });
-    await expect(
-      handler({ jsonrpc: "2.0", id: true as any, method: "ping" }),
-    ).resolves.toEqual({
-      jsonrpc: "2.0",
-      id: null,
-      error: { code: -32_600, message: "Invalid Request" },
-    });
-    await expect(
-      handler({
-        jsonrpc: "2.0",
-        id: 7,
-        method: "ping",
-        params: "bad" as any,
-      }),
-    ).resolves.toEqual({
-      jsonrpc: "2.0",
-      id: 7,
-      error: { code: -32_600, message: "Invalid Request" },
-    });
-
-    const input = new PassThrough();
-    const output = new PassThrough();
-    const lines: string[] = [];
-    output.on("data", (chunk) => lines.push(chunk.toString("utf8")));
-
-    const servePromise = serveMcpStdio(handler, input, output);
-    input.write(
-      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
-    );
-    input.write(
-      `${JSON.stringify({ jsonrpc: "2.0", id: {}, method: "ping" })}\n`,
-    );
-    input.write(
-      `${JSON.stringify({
-        jsonrpc: "2.0",
-        id: "b",
-        method: "tools/call",
-        params: { name: "boom", arguments: {} },
-      })}\n`,
-    );
-    input.write(
-      `${JSON.stringify({ jsonrpc: "2.0", id: "c", method: "ping" })}\n`,
-    );
-    input.end();
-
-    await servePromise;
-
-    const parsedOut = lines
-      .join("")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
-
-    expect(parsedOut).toEqual([
-      {
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32_600, message: "Invalid Request" },
-      },
-      {
-        jsonrpc: "2.0",
-        id: "b",
-        error: { code: -32_603, message: "onError crash" },
-      },
-      { jsonrpc: "2.0", id: "c", result: {} },
-    ]);
-  });
-
-  it("fixes JSON Schema constraints (optional oneOf branches, env fallbacks), $defs hoisting, throwing jsonSchema, root help filtering, and 64-char tool names", () => {
-    const throwingSchema = {
-      "~standard": {
-        version: 1 as const,
-        vendor: "mock-zod",
-        validate: (v: unknown) => ({ value: v }),
-        jsonSchema: {
-          input: () => {
-            throw new Error("cannot represent z.date()");
-          },
-        },
-      },
-    };
-
-    const defsSchemaA = {
-      "~standard": {
-        version: 1 as const,
-        vendor: "mock-zod",
-        validate: (v: unknown) => ({ value: v }),
-        jsonSchema: {
-          input: () => ({
-            $schema: "https://json-schema.org/draft/2020-12/schema",
-            $defs: {
-              Entry: {
-                type: "object",
-                properties: { host: { type: "string" } },
+              description: "Deploy mode",
+              meta: {
+                mcp: { schema: { type: "string", enum: ["fast", "safe"] } },
               },
             },
-            $ref: "#/$defs/Entry",
-          }),
-        },
-      },
-    };
-
-    const defsSchemaB = {
-      "~standard": {
-        version: 1 as const,
-        vendor: "mock-zod",
-        validate: (v: unknown) => ({ value: v }),
-        jsonSchema: {
-          input: () => ({
-            $defs: {
-              PortSpec: {
-                type: "object",
-                properties: { port: { type: "integer" } },
+            strategy: {
+              type: String,
+              description: "Rollout strategy",
+              meta: {
+                mcp: {
+                  schema: {
+                    "~standard": {
+                      version: 1,
+                      vendor: "test",
+                      validate: (value: unknown) => ({ value }),
+                      jsonSchema: {
+                        input: () => ({
+                          $schema:
+                            "https://json-schema.org/draft/2020-12/schema",
+                          type: "string",
+                          enum: ["blue-green", "canary"],
+                        }),
+                        output: () => ({ type: "string" }),
+                      },
+                    },
+                  },
+                },
               },
             },
-            $ref: "#/$defs/PortSpec",
-          }),
-        },
-      },
-    };
-
-    const app = createTestCli({
-      meta: { mcp: { enabled: false } },
-      commands: [
-        command("connect", {
-          flags: [
-            oneOf({ host: String, port: Number }, { url: String }),
-            oneOf(
-              { token: { type: String, env: "API_TOKEN" } },
-              { tokenFile: String },
-            ),
-            atLeastOne({
-              region: { type: String, env: "AWS_REGION" },
-              zone: String,
-            }),
-            {
-              when: throwingSchema,
-              primary: defsSchemaA,
-              secondary: { type: defsSchemaB, multiple: true },
-            },
-          ],
-          run() {},
+          },
         }),
-      ],
-    });
+      );
 
-    const model = app.buildModel();
-    const [connectTool] = listMcpTools(model);
+      expect(toJsonSchema(deploy.inputSchema).properties).toEqual({
+        env: { type: "string" },
+        mode: {
+          type: "string",
+          enum: ["fast", "safe"],
+          description: "Deploy mode",
+        },
+        strategy: {
+          type: "string",
+          enum: ["blue-green", "canary"],
+          description: "Rollout strategy",
+        },
+      });
+      expect(deploy.toArgv({ env: "prod", mode: "safe" })).toEqual([
+        "deploy",
+        "--mode=safe",
+        "prod",
+      ]);
 
-    expect(connectTool.inputSchema.allOf).toEqual([
-      {
-        anyOf: [
-          { anyOf: [{ required: ["host"] }, { required: ["port"] }] },
-          { required: ["url"] },
+      const shadowedModel = cli({
+        flags: { verbose: Number, quiet: Boolean },
+        commands: [
+          command("lint", {
+            flags: {
+              verbose: { type: Boolean, description: "Command verbose" },
+            },
+          }),
         ],
-      },
-      { not: { required: ["host", "url"] } },
-      { not: { required: ["port", "url"] } },
-      { not: { required: ["token", "tokenFile"] } },
-    ]);
+      }).buildModel();
+      const lintNode = shadowedModel.tree.findNode(["lint"])!;
 
-    expect(connectTool.inputSchema.properties.when).toEqual({ type: "string" });
+      expect(
+        toJsonSchema(
+          buildCommandSchema(lintNode, getCommandFlags(shadowedModel, lintNode))
+            .inputSchema,
+        ).properties,
+      ).toEqual({
+        verbose: { type: "boolean", description: "Command verbose" },
+        quiet: { type: "boolean" },
+      });
 
-    expect(connectTool.inputSchema.properties.primary).toEqual({
-      $ref: "#/$defs/Entry",
-    });
-    expect(connectTool.inputSchema.properties.secondary).toEqual({
-      type: "array",
-      items: { $ref: "#/$defs/PortSpec" },
-    });
-    expect(connectTool.inputSchema.$defs).toEqual({
-      Entry: {
-        type: "object",
-        properties: { host: { type: "string" } },
-      },
-      PortSpec: {
-        type: "object",
-        properties: { port: { type: "integer" } },
-      },
-    });
+      const execSchema = schemaOf(
+        command("exec <command>", { stopParsing: "first-positional" }),
+      );
 
-    expect(listMcpResources(model).map((r) => r.uri)).toEqual([
-      "cli://test/commands/connect",
-    ]);
-
-    const filterApp = createTestCli({
-      commands: [command("ping", { run() {} })],
+      expect(toJsonSchema(execSchema.inputSchema).properties).toHaveProperty(
+        "rest",
+      );
+      expect(
+        execSchema.toArgv({ command: "node", rest: ["--version"] }),
+      ).toEqual(["exec", "node", "--version"]);
     });
 
-    expect(
-      listMcpResources(filterApp.buildModel(), {
-        filter: (p) => p.length > 0,
-      }).map((r) => r.uri),
-    ).toEqual(["cli://test/commands/ping"]);
+    it("guards field collisions, Object.prototype names, throwing Standard Schemas, and BigInt defaults", () => {
+      expect(() =>
+        schemaOf(command("greet <name>", { flags: { name: String } })),
+      ).toThrow('defines "name" more than once');
 
-    const longPrefix = "a".repeat(64);
-    const longSingle = createTestCli({
-      commands: [command(`${longPrefix}_extra`, { run() {} })],
+      const protoSchema = schemaOf(
+        command("fmt", { flags: { toString: String } }),
+      );
+
+      expect(toJsonSchema(protoSchema.inputSchema).properties).toHaveProperty(
+        "toString",
+      );
+
+      const throwingSchema = {
+        "~standard": {
+          version: 1 as const,
+          vendor: "test",
+          validate: (v: unknown) => ({ value: String(v) }),
+          jsonSchema: {
+            input: () => {
+              throw new Error("unrepresentable");
+            },
+          },
+        },
+      };
+      const { inputSchema } = schemaOf(
+        command("custom <val>", {
+          args: { val: { type: throwingSchema } },
+          flags: {
+            size: { type: BigInt, default: 10n, description: "Byte size" },
+          },
+        }),
+      );
+
+      expect(toJsonSchema(inputSchema).properties).toMatchObject({
+        val: { type: "string" },
+        size: { description: "Byte size (default: 10)" },
+      });
     });
-    const [cappedTool] = listMcpTools(longSingle.buildModel());
 
-    expect(cappedTool.name).toHaveLength(64);
-    expect(cappedTool.name).toBe(longPrefix);
+    it("serializes flags, counters, -- args, and protects dash/subcommand positionals", async () => {
+      const { toArgv } = schemaOf(
+        command("remote add <name> [urls...]", {
+          flags: {
+            force: Boolean,
+            depth: Number,
+            tags: { type: String, multiple: true },
+            verbose: Types.Counter,
+            dryRun: { type: Boolean, default: true },
+          },
+        }),
+      );
 
-    const longCollision = createTestCli({
-      commands: [
-        command(`${longPrefix}_one`, { run() {} }),
-        command(`${longPrefix}_two`, { run() {} }),
-      ],
+      expect(
+        toArgv({
+          name: "origin",
+          urls: ["https://a", "https://b"],
+          force: true,
+          depth: -1,
+          tags: ["x", "y"],
+          verbose: 2,
+          dryRun: false,
+        }),
+      ).toEqual([
+        "remote",
+        "add",
+        "--force=true",
+        "--depth=-1",
+        "--tags=x",
+        "--tags=y",
+        "--verbose=2",
+        "--dry-run=false",
+        "origin",
+        "https://a",
+        "https://b",
+      ]);
+      expect(toArgv({ name: "origin" })).toEqual(["remote", "add", "origin"]);
+      expect(toArgv({ name: "origin", verbose: 0 })).toEqual([
+        "remote",
+        "add",
+        "--verbose=0",
+        "origin",
+      ]);
+      expect(toArgv({ name: "origin", verbose: 1_000_000 })).toEqual([
+        "remote",
+        "add",
+        "--verbose=1000000",
+        "origin",
+      ]);
+
+      const ddSchema = schemaOf(command("run <script> -- [args...]", {}));
+
+      expect(
+        ddSchema.toArgv({ script: "build", args: ["--watch", "-v"] }),
+      ).toEqual(["run", "build", "--", "--watch", "-v"]);
+      expect(ddSchema.toArgv({ script: "build" })).toEqual(["run", "build"]);
+      expect(() => ddSchema.toArgv({ script: "--force" })).toThrow(
+        '"script" cannot start with "-"',
+      );
+
+      const rawDd = schemaOf(command("exec <cmd> --", {}));
+
+      expect(() => rawDd.toArgv({ cmd: "-foo" })).toThrow(
+        '"cmd" cannot start with "-"',
+      );
+
+      const app = cli("[first] [second]", {
+        name: "demo",
+        commands: [command("build", { run() {} })],
+        run({ args, terminal }) {
+          terminal.stdout(JSON.stringify(args));
+        },
+      });
+      const model = app.buildModel();
+      const node = model.tree.root;
+      const rootSchema = buildCommandSchema(node, getCommandFlags(model, node));
+      const run = inlineRunner(app.run);
+
+      expect(() => rootSchema.toArgv({ second: "x" })).toThrow(
+        '"second" cannot be set without "first"',
+      );
+
+      for (const value of ["build", "-5", "--force"]) {
+        expect(rootSchema.toArgv({ first: value })).toEqual(["--", value]);
+        expect(
+          JSON.parse(
+            (await run(rootSchema.toArgv({ first: value }), signal)).stdout,
+          ),
+        ).toMatchObject({ first: value });
+      }
+    });
+  });
+
+  describe("tool selection & result formatting", () => {
+    const namesOf = (app: Cli, options: McpOptions = {}, filter = {}) =>
+      createTools(app.buildModel(), options, filter).map((tool) => tool.name);
+
+    it("filters exposed tools, globalFlags, and rejects duplicate/invalid names", () => {
+      const app = createDemoCli();
+
+      expect(namesOf(app)).toEqual([
+        "custom",
+        "demo",
+        "echo",
+        "fail",
+        "remote_add",
+      ]);
+      expect(namesOf(app, { exclude: ["remote"] })).toEqual([
+        "custom",
+        "demo",
+        "echo",
+        "fail",
+      ]);
+      expect(namesOf(app, {}, { include: ["remote", "echo"] })).toEqual([
+        "echo",
+        "remote_add",
+      ]);
+      expect(namesOf(app, {}, { include: ["remote_add"] })).toEqual([
+        "remote_add",
+      ]);
+      expect(namesOf(app, {}, { exclude: ["fail", "demo"] })).toEqual([
+        "custom",
+        "echo",
+        "remote_add",
+      ]);
+      expect(namesOf(app, {}, { readOnly: true })).toEqual(["echo"]);
+
+      const [tool] = createTools(
+        app.buildModel(),
+        { globalFlags: false },
+        { include: ["echo"] },
+      );
+
+      expect(toJsonSchema(tool.inputSchema).properties).not.toHaveProperty(
+        "verbose",
+      );
+
+      expect(() =>
+        namesOf(
+          createDemoCli({}, [
+            command("other", { meta: { mcp: { name: "echo" } }, run() {} }),
+          ]),
+        ),
+      ).toThrow('Duplicate MCP tool name "echo"');
+      expect(() =>
+        namesOf(
+          createDemoCli({}, [
+            command("other", {
+              meta: { mcp: { name: "has space" } },
+              run() {},
+            }),
+          ]),
+        ),
+      ).toThrow('Invalid MCP tool name "has space"');
     });
 
-    expect(() => listMcpTools(longCollision.buildModel())).toThrow(
-      `Duplicate MCP tool name: '${longPrefix}'`,
-    );
+    it("formats stdout/stderr/signals, strips ANSI, and truncates long output", () => {
+      expect(
+        toToolResult({ stdout: "ok\n", stderr: "", exitCode: 0 }, 100),
+      ).toEqual({
+        content: [{ type: "text", text: "ok" }],
+        isError: false,
+      });
+
+      expect(
+        toToolResult(
+          {
+            stdout: "partial\n",
+            stderr: "\u001B[31mboom\u001B[39m\n",
+            exitCode: 3,
+          },
+          100,
+        ),
+      ).toEqual({
+        content: [
+          { type: "text", text: "partial\n\n[stderr]\nboom\n\n[exit code 3]" },
+        ],
+        isError: true,
+      });
+
+      expect(
+        toToolResult(
+          { stdout: "", stderr: "", exitCode: null, signal: "SIGTERM" },
+          100,
+        ).content,
+      ).toEqual([{ type: "text", text: "[killed by SIGTERM]" }]);
+      expect(
+        toToolResult({ stdout: "", stderr: "", exitCode: 0 }, 100).content,
+      ).toEqual([{ type: "text", text: "(no output)" }]);
+      expect(
+        toToolResult(
+          { stdout: "a".repeat(50) + "b".repeat(50), stderr: "", exitCode: 0 },
+          20,
+        ).content,
+      ).toEqual([
+        {
+          type: "text",
+          text: `${"a".repeat(10)}\n\n[... 80 characters truncated, narrow the command to see more ...]\n\n${"b".repeat(10)}`,
+        },
+      ]);
+    });
+  });
+
+  describe("runners & in-memory server", () => {
+    it("isolates concurrent inline runs, reports errors, and recovers after rejection", async () => {
+      const gate = Promise.withResolvers<void>();
+      const active = Promise.withResolvers<void>();
+      const app = cli({
+        name: "test",
+        version: "0.0.0",
+        commands: [
+          command("sleep <ms>", {
+            args: { ms: Number },
+            async run({ args, terminal }) {
+              if (args.ms === 50) {
+                active.resolve();
+                await gate.promise;
+              }
+              terminal.stdout(`slept ${args.ms}`);
+            },
+          }),
+          command("fail", {
+            run() {
+              throw new Error("boom");
+            },
+          }),
+        ],
+      });
+      const run = inlineRunner(app.run);
+
+      const slowRun = run(["sleep", "50"], signal);
+      await active.promise;
+      const fastRun = run(["sleep", "0"], signal);
+      gate.resolve();
+      const [slow, fast] = await Promise.all([slowRun, fastRun]);
+
+      expect(slow).toEqual({ stdout: "slept 50\n", stderr: "", exitCode: 0 });
+      expect(fast).toEqual({ stdout: "slept 0\n", stderr: "", exitCode: 0 });
+
+      await expect(run(["fail"], signal)).resolves.toEqual({
+        stdout: "",
+        stderr: "error boom\n",
+        exitCode: 1,
+      });
+
+      let calls = 0;
+      const flaky = inlineRunner(async (_argv, opts) => {
+        calls += 1;
+        if (calls === 1) {
+          throw new Error("unexpected");
+        }
+        opts?.terminal?.stdout("recovered");
+
+        return { ok: true, exitCode: 0 };
+      });
+
+      await expect(flaky(["a"], signal)).rejects.toThrow("unexpected");
+      await expect(flaky(["b"], signal)).resolves.toEqual({
+        stdout: "recovered\n",
+        stderr: "",
+        exitCode: 0,
+      });
+    });
+
+    it("spawns child processes with MCP env and aborts cleanly", async () => {
+      const run = spawnRunner([process.execPath, "--import", loader, fixture], {
+        EXTRA: "extra",
+      });
+
+      await expect(run(["echo", "hello", "world"], signal)).resolves.toEqual({
+        stdout: "hello world\n",
+        stderr: "",
+        exitCode: 0,
+        signal: null,
+      });
+      expect((await run(["env"], signal)).stdout).toBe("1 1 extra\n");
+      await expect(run(["fail"], signal)).resolves.toEqual({
+        stdout: "partial\n",
+        stderr: "\u001B[31mboom\u001B[39m\n",
+        exitCode: 3,
+        signal: null,
+      });
+
+      const controller = new AbortController();
+      const aborted = run(["sleep", "10000"], controller.signal);
+      controller.abort();
+
+      await expect(aborted).rejects.toThrow(/abort/i);
+    });
+
+    it("lists tools, executes through parser, reports errors, and supports setup()", async () => {
+      const client = await connectInMemory(
+        createDemoCli({}, [
+          command("modify", {
+            meta: {
+              mcp: { destructive: true, idempotent: false, openWorld: true },
+            },
+            run() {},
+          }),
+        ]),
+      );
+      const { tools } = await client.listTools();
+
+      expect(client.getInstructions()).toBe("Demo CLI");
+      expect(tools.find((tool) => tool.name === "echo")).toMatchObject({
+        title: "demo echo",
+        description: "Print the parsed input",
+        inputSchema: {
+          type: "object",
+          properties: {
+            first: { type: "string" },
+            rest: { type: "array", items: { type: "string" } },
+            upper: { type: "boolean", description: "Uppercase output" },
+            times: { type: "number", description: "(default: 1)" },
+            tag: { type: "array", items: { type: "string" } },
+            verbose: { type: "boolean", description: "Verbose output" },
+          },
+          required: ["first"],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+      });
+      expect(tools.find((tool) => tool.name === "modify")?.annotations).toEqual(
+        {
+          destructiveHint: true,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+      );
+
+      const result = await client.callTool({
+        name: "echo",
+        arguments: {
+          first: "-5",
+          rest: ["a b", "c=d", "中文"],
+          upper: true,
+          times: 2,
+          tag: ["x", "y"],
+          verbose: true,
+        },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(textOf(result))).toEqual({
+        parameters: { first: "-5", rest: ["a b", "c=d", "中文"] },
+        flags: { upper: true, times: 2, tag: ["x", "y"], verbose: true },
+      });
+      expect(
+        textOf(
+          await client.callTool({
+            name: "demo",
+            arguments: { files: ["a", "b"] },
+          }),
+        ),
+      ).toBe("a,b");
+
+      await expect(
+        client.callTool({
+          name: "echo",
+          arguments: { first: "a", unknown: true },
+        }),
+      ).resolves.toMatchObject({ isError: true });
+      expect(
+        textOf(
+          await client.callTool({
+            name: "demo",
+            arguments: { files: ["echo"] },
+          }),
+        ),
+      ).toBe("echo");
+      await expect(
+        client.callTool({ name: "fail", arguments: {} }),
+      ).resolves.toEqual({
+        content: [
+          {
+            type: "text",
+            text: "[stderr]\nerror Something broke\n\n[exit code 1]",
+          },
+        ],
+        isError: true,
+      });
+
+      const extended = await connectInMemory(createDemoCli(), {
+        setup(server) {
+          server.registerTool("ping", { description: "Ping" }, () => ({
+            content: [{ type: "text", text: "pong" }],
+          }));
+        },
+      });
+
+      expect(
+        textOf(await extended.callTool({ name: "ping", arguments: {} })),
+      ).toBe("pong");
+    });
   });
 });

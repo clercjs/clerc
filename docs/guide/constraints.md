@@ -4,7 +4,7 @@ title: Constraints
 
 # Constraints and Checks
 
-Compose flag relationships directly inside `flags` using `oneOf`, `exclusive`, `together`, and `atLeastOne`, and validate value-level invariants with `check`. One definition drives **TypeScript discriminated-union narrowing**, runtime validation, `--help` badges, shell completions, and MCP JSON Schemas.
+Compose flag relationships directly inside `flags` using `oneOf`, `exclusive`, `together`, and `atLeastOne`, and validate value-level invariants with `check`. One definition drives **TypeScript discriminated-union narrowing**, runtime validation, `--help` badges, and shell completions.
 
 ## Flag Constraint Combinators
 
@@ -105,4 +105,4 @@ Constraints and `check` validators run **after** flag/argument parsing, environm
 - **Diagnostics**: violations throw `ConstraintError` (`code: "ERR_CONSTRAINT"`, exit code `2`) with automatic `env` hints and the command's `usage` line.
 - **`--help`**: constraints render inline on options (`[conflicts: --yaml]`, `[with: --tls-cert]`, `[one of: ...]`) or on wrapped group headings (`TLS OPTIONS  [together]`).
 - **`@clerc/plugin-completions`**: `exclusive` and `oneOf` hide conflicting flags once a partner is already present on the command line.
-- **`@clerc/plugin-mcp`**: constraints export directly to JSON Schema `dependentRequired` and `allOf` rules on exposed tool schemas.
+- **`@clerc/plugin-mcp`**: tool calls execute through the full CLI parser, returning `ConstraintError` diagnostics to the MCP client as tool errors.

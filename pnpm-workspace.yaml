@@ -19,6 +19,7 @@ catalogs:
     fast-string-width: "^3.0.2"
   dev:
     "@antfu/ni": "^30.6.0"
+    "@modelcontextprotocol/client": "^2.4.0"
     "@types/node": "^26.6.6"
     "@vitest/coverage-istanbul": "^5.1.1"
     "@vitest/ui": "^5.1.1"
@@ -42,3 +43,6 @@ catalogs:
   lint:
     "@so1ve/eslint-config": "^4.7.0"
     "@so1ve/prettier-config": "^4.7.0"
+  mcp:
+    "@modelcontextprotocol/node": "^2.1.2"
+    "@modelcontextprotocol/server": "^2.4.0"

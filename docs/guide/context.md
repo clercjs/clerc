@@ -130,7 +130,7 @@ const app = cli({
 | ------------- | --------------------------------- | ------- | ------------------------------------------------------------------------------------------ |
 | `name`        | `string`                          | `"cli"` | Program name used in `--help`, `--version`, diagnostics, completions, and MCP.             |
 | `version`     | `string`                          | `""`    | Enables built-in `-V, --version` and the `version` subcommand when non-empty.              |
-| `description` | `string`                          | `""`    | Short CLI summary shown in help output and MCP resources.                                  |
+| `description` | `string`                          | `""`    | Short CLI summary shown in help output and MCP server instructions.                        |
 | `examples`    | `MetaAsyncGetter<ExampleInput[]>` | —       | Root help examples (static array or `(meta) => ...` sync/async function).                  |
 | `notes`       | `MetaAsyncGetter<string[]>`       | —       | Root help notes (static array or `(meta) => ...` sync/async function).                     |
 | `help`        | `boolean \| HelpOptions`          | `true`  | Customize help sections/header/footer/renderer, disable `help` subcommand, or turn off.    |

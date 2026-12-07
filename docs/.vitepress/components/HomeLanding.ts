@@ -43,7 +43,7 @@ const EN_ITEMS: readonly SpecItem[] = [
   {
     title: "Completions and MCP",
     summary:
-      "Generate shell tab completions and expose stdio MCP tools from one definition.",
+      "Generate shell tab completions and expose MCP tools from one definition.",
     href: "/official-plugins/plugin-completions",
   },
 ];

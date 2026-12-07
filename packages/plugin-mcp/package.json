@@ -1,7 +1,11 @@
 {
   "name": "@clerc/plugin-mcp",
   "version": "2.0.0-beta.5",
-  "author": "Ray <i@mk1.io> (https://github.com/so1ve)",
+  "author": "mzwing (https://github.com/mzwing)",
+  "contributors": [
+    "mzwing (https://github.com/mzwing)",
+    "Ray <i@mk1.io> (https://github.com/so1ve)"
+  ],
   "type": "module",
   "description": "Expose any Clerc CLI as a Model Context Protocol (MCP) server",
   "keywords": [
@@ -37,7 +41,13 @@
   "publishConfig": {
     "access": "public"
   },
+  "dependencies": {
+    "@modelcontextprotocol/node": "catalog:mcp",
+    "@modelcontextprotocol/server": "catalog:mcp"
+  },
   "devDependencies": {
+    "@clerc/test-utils": "workspace:*",
+    "@modelcontextprotocol/client": "catalog:dev",
     "clerc": "workspace:*"
   },
   "peerDependencies": {
