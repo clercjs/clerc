@@ -71,11 +71,25 @@ export function createTheme(
   if (!enabled) {
     return PLAIN_THEME;
   }
-  if (!overrides || Object.keys(overrides).length === 0) {
+  if (!overrides) {
     return (cachedDefaultColorTheme ??= buildTheme(true, defaultThemeStyles));
   }
 
-  return buildTheme(true, { ...defaultThemeStyles, ...overrides });
+  const merged: Record<string, StyleFormat> = { ...defaultThemeStyles };
+  let hasOverride = false;
+  for (const token of THEME_TOKENS) {
+    const value = overrides[token];
+    if (value !== undefined) {
+      merged[token] = value;
+      hasOverride = true;
+    }
+  }
+
+  if (!hasOverride) {
+    return (cachedDefaultColorTheme ??= buildTheme(true, defaultThemeStyles));
+  }
+
+  return buildTheme(true, merged as unknown as ThemeStyleMap);
 }
 
 export function detectColor(
@@ -87,7 +101,7 @@ export function detectColor(
   }
 
   return WriteStream.prototype.hasColors(
-    isTTY && env.TERM === undefined ? { ...env, TERM: "xterm-256color" } : env,
+    isTTY && !env.TERM ? { ...env, TERM: "xterm-256color" } : env,
   );
 }
 
@@ -99,11 +113,14 @@ export function detectUnicode(
   }
 
   return (
+    Boolean(env.CI) ||
     Boolean(env.WT_SESSION) ||
     Boolean(env.TERMINUS_SUBLIME) ||
     env.ConEmuTask === "{cmd::Cmder}" ||
+    env.TERM_PROGRAM === "Terminus-Sublime" ||
     env.TERM_PROGRAM === "vscode" ||
     env.TERM === "xterm-256color" ||
-    env.TERM === "alacritty"
+    env.TERM === "alacritty" ||
+    env.TERMINAL_EMULATOR === "JetBrains-JediTerm"
   );
 }
