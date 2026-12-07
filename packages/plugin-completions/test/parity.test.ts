@@ -198,11 +198,16 @@ interface ShellHarness {
   readonly binary: string;
   readonly shell: SupportedShell;
   checkSyntax: (scriptFile: string) => void;
-  complete: (
+  complete?: (
     scriptFile: string,
     workDir: string,
     tokens: readonly string[],
   ) => string[];
+  completeBatch?: (
+    scriptFile: string,
+    workDir: string,
+    tokenList: readonly (readonly string[])[],
+  ) => string[][];
   readonly fileCases: readonly FileCaseExpectation[];
 }
 
@@ -395,7 +400,7 @@ const SHELL_HARNESSES: readonly ShellHarness[] = [
         `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile(${psQuote(scriptFile)}, [ref]$null, [ref]$e); if ($e.Count -gt 0) { $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }`,
       ]);
     },
-    complete(scriptFile, workDir, tokens) {
+    completeBatch(scriptFile, workDir, tokenList) {
       const binDir = join(workDir, "..", "bin");
       mkdirSync(binDir, { recursive: true });
       if (process.platform === "win32") {
@@ -406,23 +411,25 @@ const SHELL_HARNESSES: readonly ShellHarness[] = [
         chmodSync(dummy, 0o755);
       }
 
-      const line = tokensToLine(tokens);
+      const sep = "__CLERC_PS_CASE_END__";
+      const psLines = tokenList.map((t) => psQuote(tokensToLine(t))).join(", ");
       const commandText = [
         "$ErrorActionPreference = 'Stop'",
         `. ${psQuote(scriptFile)}`,
         `Set-Location -LiteralPath ${psQuote(workDir)}`,
-        `$line = ${psQuote(line)}`,
-        "try {",
-        "  $res = TabExpansion2 -inputScript $line -cursorColumn $line.Length",
-        "} catch {",
-        "  $e = $_.Exception",
-        "  while ($null -ne $e.InnerException) { $e = $e.InnerException }",
-        "  if ($e -is [System.ArgumentNullException] -and $e.ParamName -eq 'completionText') { return }",
-        "  throw",
-        "}",
-        "$res.CompletionMatches | ForEach-Object {",
-        `  $t = $_.CompletionText.TrimEnd(' ') -replace '\`([^\`])', '$1'`,
-        `  if ($t -ne '') { $t }`,
+        `foreach ($line in @(${psLines})) {`,
+        "  try {",
+        "    $res = TabExpansion2 -inputScript $line -cursorColumn $line.Length",
+        "    $res.CompletionMatches | ForEach-Object {",
+        `      $t = $_.CompletionText.TrimEnd(' ') -replace '\`([^\`])', '$1'`,
+        "      if ($t -ne '') { $t }",
+        "    }",
+        "  } catch {",
+        "    $e = $_.Exception",
+        "    while ($null -ne $e.InnerException) { $e = $e.InnerException }",
+        "    if (-not ($e -is [System.ArgumentNullException] -and $e.ParamName -eq 'completionText')) { throw }",
+        "  }",
+        `  Write-Output ${psQuote(sep)}`,
         "}",
       ].join("\n");
 
@@ -446,7 +453,18 @@ const SHELL_HARNESSES: readonly ShellHarness[] = [
         },
       );
 
-      return out.split(/\r?\n/).filter(Boolean).sort();
+      const results: string[][] = [];
+      let current: string[] = [];
+      for (const entry of out.split(/\r?\n/)) {
+        if (entry === sep) {
+          results.push(current.sort());
+          current = [];
+        } else if (entry) {
+          current.push(entry);
+        }
+      }
+
+      return results;
     },
     fileCases: SLASH_DIR_FILE_CASES,
   },
@@ -505,18 +523,27 @@ describe("plugin-completions cross-shell parity", () => {
           harness.checkSyntax(scriptFile);
 
           const workDir = createWorkDir(dir);
-          const runShell = (tokens: readonly string[]): string[] =>
-            harness.complete(scriptFile, workDir, tokens);
+          const runBatch = (
+            tokenList: readonly (readonly string[])[],
+          ): string[][] =>
+            harness.completeBatch
+              ? harness.completeBatch(scriptFile, workDir, tokenList)
+              : tokenList.map((t) => harness.complete!(scriptFile, workDir, t));
 
-          for (const tokens of STATIC_PARITY_CASES) {
+          const staticAndFileResults = runBatch([
+            ...STATIC_PARITY_CASES,
+            ...harness.fileCases.map((c) => c.tokens),
+          ]);
+
+          for (const [idx, tokens] of STATIC_PARITY_CASES.entries()) {
             const expected = await resolveJsValues(app, tokens);
-            const actual = runShell(tokens);
+            const actual = staticAndFileResults[idx];
 
             expect({ tokens, actual }).toEqual({ tokens, actual: expected });
           }
 
-          for (const fileCase of harness.fileCases) {
-            const raw = runShell(fileCase.tokens);
+          for (const [idx, fileCase] of harness.fileCases.entries()) {
+            const raw = staticAndFileResults[STATIC_PARITY_CASES.length + idx];
             const actual = fileCase.normalize ? fileCase.normalize(raw) : raw;
 
             expect({ tokens: fileCase.tokens, actual }).toEqual({
@@ -527,8 +554,10 @@ describe("plugin-completions cross-shell parity", () => {
 
           expect(readCallLog(logFile)).toEqual([]);
 
-          for (const { tokens, expected } of DYNAMIC_CASES) {
-            expect({ tokens, actual: runShell(tokens) }).toEqual({
+          const dynamicResults = runBatch(DYNAMIC_CASES.map((c) => c.tokens));
+
+          for (const [idx, { tokens, expected }] of DYNAMIC_CASES.entries()) {
+            expect({ tokens, actual: dynamicResults[idx] }).toEqual({
               tokens,
               actual: expected,
             });
@@ -539,6 +568,7 @@ describe("plugin-completions cross-shell parity", () => {
           rmSync(dir, { recursive: true, force: true });
         }
       },
+      30_000,
     );
   }
 });

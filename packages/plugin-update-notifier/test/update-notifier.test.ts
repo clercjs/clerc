@@ -52,6 +52,7 @@ describe("@clerc/plugin-update-notifier", () => {
           cacheDir,
           fetch: mockFetch,
           checkIntervalMs: 60_000,
+          postRunGraceMs: 5000,
         }),
       ],
       commands: [command("run", { run() {} })],
@@ -99,6 +100,7 @@ describe("@clerc/plugin-update-notifier", () => {
         updateNotifier({
           cacheDir: preCacheDir,
           fetch: mockFetch,
+          postRunGraceMs: 5000,
         }),
       ],
       commands: [command("run", { run() {} })],
@@ -128,6 +130,7 @@ describe("@clerc/plugin-update-notifier", () => {
             cacheDir,
             checkIntervalMs: 0,
             fetch: jsonFetch(latest),
+            postRunGraceMs: 5000,
           }),
         ],
         commands: [command("run", { run() {} })],
@@ -195,6 +198,7 @@ describe("@clerc/plugin-update-notifier", () => {
           cacheDir,
           fetch: mockFetch,
           checkIntervalMs: 60_000,
+          postRunGraceMs: 5000,
         }),
       ],
       commands: [command("run", { run() {} })],
@@ -367,7 +371,9 @@ describe("@clerc/plugin-update-notifier", () => {
       const app = createTestCli({
         name: "env-cli",
         version: "1.0.0",
-        use: [updateNotifier({ cacheDir, fetch: mockFetch })],
+        use: [
+          updateNotifier({ cacheDir, fetch: mockFetch, postRunGraceMs: 5000 }),
+        ],
         commands: [command("run", { run() {} })],
       });
       await app.run(["run"], { terminal });
@@ -435,6 +441,7 @@ describe("@clerc/plugin-update-notifier", () => {
           cacheDir,
           fetch: mockFetch,
           checkIntervalMs: 0,
+          postRunGraceMs: 5000,
         }),
       ],
       commands: [
@@ -552,6 +559,7 @@ describe("@clerc/plugin-update-notifier", () => {
           updateNotifier({
             cacheDir,
             fetch: fetchByUrl,
+            postRunGraceMs: 5000,
             ...opts,
           }),
         ],
@@ -601,7 +609,9 @@ describe("@clerc/plugin-update-notifier", () => {
       const app = createTestCli({
         name: "env-dir-cli",
         version: "1.0.0",
-        use: [updateNotifier({ fetch: jsonFetch("2.0.0") })],
+        use: [
+          updateNotifier({ fetch: jsonFetch("2.0.0"), postRunGraceMs: 5000 }),
+        ],
         commands: [command("run", { run() {} })],
       });
       await app.run(["run"], { terminal });
