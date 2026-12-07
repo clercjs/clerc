@@ -124,7 +124,7 @@ const app = cli({
 
 const model = app.buildModel();
 const tools = listMcpTools(model);
-const handle = createMcpHandler({ model, run: app.run });
+const handle = createMcpHandler({ model, invoke: app.invoke });
 const response = await handle({
   jsonrpc: "2.0",
   id: 1,

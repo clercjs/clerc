@@ -34,7 +34,7 @@ export const mcpRpc: PlaygroundScenario = {
 
     const handler = createMcpHandler({
       model: targetApp.buildModel(),
-      run: (argv, opts) => targetApp.run(argv, opts),
+      invoke: (input, opts) => targetApp.invoke(input, opts),
     });
 
     const rpc = command("rpc <method> [target]", {

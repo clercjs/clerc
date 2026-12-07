@@ -94,11 +94,12 @@ export function mcp(options: McpOptions = {}): Command {
 
   return command(commandName, {
     description: "Start an MCP stdio server exposing CLI commands as tools",
+    inheritGlobalFlags: false,
     meta: { mcp: { enabled: false } },
     async run(ctx) {
       const handler = createMcpHandler({
         model: ctx.model,
-        run: ctx.run,
+        invoke: ctx.invoke,
         env: ctx.terminal.env,
         cwd: ctx.terminal.cwd,
         serverName,

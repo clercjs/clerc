@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
-import type { CliModel, RunOptions, RunResult } from "clerc";
+import type { CliModel, InvokeInput, RunOptions, RunResult } from "clerc";
 import { createMemoryTerminal, createTheme, renderHelp } from "clerc";
 
 import type {
@@ -11,8 +11,9 @@ import type {
 } from "./schema";
 import {
   buildToolEntries,
+  buildToolInvokeInput,
+  getMcpMeta,
   listExposedCommands,
-  serializeToolArgsToArgv,
 } from "./schema";
 
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
@@ -21,7 +22,7 @@ export interface McpJsonRpcRequest {
   readonly jsonrpc: "2.0";
   readonly id?: string | number | null;
   readonly method: string;
-  readonly params?: Record<string, unknown>;
+  readonly params?: Record<string, unknown> | readonly unknown[];
 }
 
 export interface McpJsonRpcError {
@@ -51,8 +52,8 @@ interface ResourceEntry {
 
 export interface CreateMcpHandlerOptions extends McpFilterOptions {
   readonly model: CliModel;
-  readonly run: (
-    argv: readonly string[],
+  readonly invoke: (
+    input: InvokeInput,
     options?: RunOptions,
   ) => Promise<RunResult>;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -67,13 +68,50 @@ export type McpRequestHandler = (
 
 const PLAIN_THEME = createTheme(false);
 
+/* eslint-disable no-control-regex, regexp/no-obscure-range -- ANSI/VT escape sequences (ECMA-48) */
+const ANSI_VT_RE =
+  /\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)|\u001B[PX^_][^\u001B]*\u001B\\|(?:\u001B\[|\u009B)[0-?]*[ -/]*[@-~]|\u001B[ -/]*[0-~]/g;
+/* eslint-enable no-control-regex, regexp/no-obscure-range */
+
+const stripAnsi = (text: string): string => text.replace(ANSI_VT_RE, "");
+
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isJsonRpcRequest = (value: unknown): value is McpJsonRpcRequest =>
-  isObjectRecord(value) &&
-  value.jsonrpc === "2.0" &&
-  typeof value.method === "string";
+const isValidRequestId = (value: unknown): value is string | number | null =>
+  value === null ||
+  typeof value === "string" ||
+  (typeof value === "number" && Number.isFinite(value));
+
+const isValidParams = (value: unknown): boolean =>
+  value === undefined || isObjectRecord(value) || Array.isArray(value);
+
+function validateJsonRpcRequest(
+  value: unknown,
+):
+  | { readonly ok: true; readonly request: McpJsonRpcRequest }
+  | { readonly ok: false; readonly id: string | number | null } {
+  if (!isObjectRecord(value)) {
+    return { ok: false, id: null };
+  }
+
+  const hasId = Object.hasOwn(value, "id") && value.id !== undefined;
+  const validId = !hasId || isValidRequestId(value.id);
+  const responseId =
+    hasId && validId ? (value.id as string | number | null) : null;
+  const rawParams = Object.hasOwn(value, "params") ? value.params : undefined;
+
+  if (
+    !validId ||
+    value.jsonrpc !== "2.0" ||
+    typeof value.method !== "string" ||
+    !isValidParams(rawParams)
+  ) {
+    return { ok: false, id: responseId };
+  }
+
+  return { ok: true, request: value as unknown as McpJsonRpcRequest };
+}
 
 function buildResourceEntries(
   model: CliModel,
@@ -81,8 +119,11 @@ function buildResourceEntries(
 ): readonly ResourceEntry[] {
   const cliName = model.meta.name;
   const prefix = `cli://${encodeURIComponent(cliName)}`;
-  const entries: ResourceEntry[] = [
-    {
+  const entries: ResourceEntry[] = [];
+
+  const rootMeta = getMcpMeta(model.tree.root.command?.meta);
+  if (rootMeta?.enabled !== false && (!options?.filter || options.filter([]))) {
+    entries.push({
       resource: {
         uri: `${prefix}/help`,
         name: `${cliName} help`,
@@ -91,8 +132,8 @@ function buildResourceEntries(
         mimeType: "text/plain",
       },
       commandPath: [],
-    },
-  ];
+    });
+  }
 
   for (const { node, command } of listExposedCommands(model, options)) {
     if (node.fullPath.length === 0) {
@@ -149,13 +190,18 @@ const errorResponse = (
 
 async function handleToolsCall(
   id: string | number | null,
-  params: Record<string, unknown> | undefined,
+  params: McpJsonRpcRequest["params"],
   toolsByName: ReadonlyMap<string, McpToolEntry>,
-  run: CreateMcpHandlerOptions["run"],
+  invoke: CreateMcpHandlerOptions["invoke"],
   env: CreateMcpHandlerOptions["env"],
   cwd: CreateMcpHandlerOptions["cwd"],
 ): Promise<McpJsonRpcResponse> {
-  const toolName = params?.name;
+  if (params !== undefined && !isObjectRecord(params)) {
+    return errorResponse(id, -32_602, "Invalid params: expected an object");
+  }
+
+  const toolName =
+    params && Object.hasOwn(params, "name") ? params.name : undefined;
   if (typeof toolName !== "string") {
     return errorResponse(id, -32_602, "Tool name is required");
   }
@@ -165,7 +211,25 @@ async function handleToolsCall(
     return errorResponse(id, -32_602, `Unknown tool: '${toolName}'`);
   }
 
-  const args = isObjectRecord(params?.arguments) ? params.arguments : {};
+  const hasRawArgs =
+    params !== undefined &&
+    Object.hasOwn(params, "arguments") &&
+    params.arguments !== undefined;
+  if (hasRawArgs && !isObjectRecord(params.arguments)) {
+    return errorResponse(id, -32_602, "Tool arguments must be a JSON object");
+  }
+  const rawArgs = hasRawArgs
+    ? (params.arguments as Record<string, unknown>)
+    : {};
+
+  let invokeInput: InvokeInput;
+  try {
+    invokeInput = buildToolInvokeInput(entry, rawArgs);
+  } catch (error) {
+    const message = Error.isError(error) ? error.message : String(error);
+
+    return errorResponse(id, -32_602, message);
+  }
 
   const terminal = createMemoryTerminal({
     color: false,
@@ -176,18 +240,11 @@ async function handleToolsCall(
     cwd: cwd?.(),
   });
 
-  let argv: string[];
-  try {
-    argv = serializeToolArgsToArgv(entry, args);
-  } catch (error) {
-    const message = Error.isError(error) ? error.message : String(error);
-
-    return errorResponse(id, -32_602, message);
-  }
-
-  const result = await run(argv, { terminal });
+  const result = await invoke(invokeInput, { terminal });
+  const stdout = stripAnsi(terminal.stdoutText());
+  const stderr = stripAnsi(terminal.stderrText());
   const text =
-    [terminal.stdoutText(), terminal.stderrText()].filter(Boolean).join("\n") ||
+    [stdout, stderr].filter(Boolean).join("\n") ||
     (result.ok ? "OK" : `Command failed with exit code ${result.exitCode}`);
 
   return okResponse(id, {
@@ -198,18 +255,22 @@ async function handleToolsCall(
 
 async function handleResourcesRead(
   id: string | number | null,
-  params: Record<string, unknown> | undefined,
+  params: McpJsonRpcRequest["params"],
   resourcesByUri: ReadonlyMap<string, ResourceEntry>,
   model: CliModel,
 ): Promise<McpJsonRpcResponse> {
-  const uri = params?.uri;
+  if (params !== undefined && !isObjectRecord(params)) {
+    return errorResponse(id, -32_602, "Invalid params: expected an object");
+  }
+
+  const uri = params && Object.hasOwn(params, "uri") ? params.uri : undefined;
   if (typeof uri !== "string") {
     return errorResponse(id, -32_602, "Resource URI is required");
   }
 
   const entry = resourcesByUri.get(uri);
   if (!entry) {
-    return errorResponse(id, -32_602, `Unknown resource: '${uri}'`);
+    return errorResponse(id, -32_002, `Resource not found: '${uri}'`, { uri });
   }
 
   const node =
@@ -232,7 +293,7 @@ export function createMcpHandler(
 ): McpRequestHandler {
   const {
     model,
-    run,
+    invoke,
     env,
     cwd,
     serverName = model.meta.name,
@@ -255,25 +316,31 @@ export function createMcpHandler(
   );
 
   return async (request) => {
-    if (
-      request.id === undefined ||
-      request.method.startsWith("notifications/")
-    ) {
+    const validation = validateJsonRpcRequest(request);
+    if (!validation.ok) {
+      return errorResponse(validation.id, -32_600, "Invalid Request");
+    }
+
+    const req = validation.request;
+    if (!Object.hasOwn(req, "id") || req.id === undefined) {
       return null;
     }
 
-    const id = request.id;
+    const id = req.id;
 
     try {
-      switch (request.method) {
+      switch (req.method) {
         case "initialize": {
-          const clientVersion =
-            typeof request.params?.protocolVersion === "string"
-              ? request.params.protocolVersion
-              : MCP_PROTOCOL_VERSION;
+          if (req.params !== undefined && !isObjectRecord(req.params)) {
+            return errorResponse(
+              id,
+              -32_602,
+              "Invalid params: expected an object",
+            );
+          }
 
           return okResponse(id, {
-            protocolVersion: clientVersion,
+            protocolVersion: MCP_PROTOCOL_VERSION,
             capabilities: {
               tools: {},
               ...(enableResources ? { resources: {} } : {}),
@@ -294,11 +361,11 @@ export function createMcpHandler(
         }
 
         case "tools/call": {
-          return handleToolsCall(
+          return await handleToolsCall(
             id,
-            request.params,
+            req.params,
             toolsByName,
-            run,
+            invoke,
             env,
             cwd,
           );
@@ -314,7 +381,7 @@ export function createMcpHandler(
 
         case "resources/read": {
           return enableResources
-            ? handleResourcesRead(id, request.params, resourcesByUri, model)
+            ? await handleResourcesRead(id, req.params, resourcesByUri, model)
             : errorResponse(id, -32_601, "Resources are disabled");
         }
 
@@ -322,7 +389,7 @@ export function createMcpHandler(
           return errorResponse(
             id,
             -32_601,
-            `Method not found: '${request.method}'`,
+            `Method not found: '${req.method}'`,
           );
         }
       }
@@ -358,18 +425,16 @@ export async function serveMcpStdio(
       continue;
     }
 
-    if (!isJsonRpcRequest(parsed)) {
-      const rawId = isObjectRecord(parsed) ? parsed.id : undefined;
-      const id =
-        typeof rawId === "string" || typeof rawId === "number" ? rawId : null;
+    const validation = validateJsonRpcRequest(parsed);
+    if (!validation.ok) {
       output.write(
-        `${JSON.stringify(errorResponse(id, -32_600, "Invalid Request"))}\n`,
+        `${JSON.stringify(errorResponse(validation.id, -32_600, "Invalid Request"))}\n`,
       );
 
       continue;
     }
 
-    const response = await handler(parsed);
+    const response = await handler(validation.request);
     if (response !== null) {
       output.write(`${JSON.stringify(response)}\n`);
     }
