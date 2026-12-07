@@ -70,7 +70,7 @@ filter ${p}_escapeStringWithSpecialChars {
     }
 
     function Get-Transition([int]$nid, [string]$tok) {
-        switch -Exact -CaseSensitive ("$nid:$tok") {`);
+        switch -Exact -CaseSensitive ("$($nid):$tok") {`);
   for (const node of nodes) {
     for (const tr of node.transitions) {
       lines.push(
@@ -83,7 +83,7 @@ filter ${p}_escapeStringWithSpecialChars {
     }
 
     function Get-LongFlag([int]$nid, [string]$fname) {
-        switch -Exact -CaseSensitive ("$nid:$fname") {`);
+        switch -Exact -CaseSensitive ("$($nid):$fname") {`);
   for (const node of nodes) {
     for (const flag of node.flags) {
       const patterns = flag.longParseNames
@@ -99,7 +99,7 @@ filter ${p}_escapeStringWithSpecialChars {
     }
 
     function Get-ShortFlag([int]$nid, [string]$ch) {
-        switch -Exact -CaseSensitive ("$nid:$ch") {`);
+        switch -Exact -CaseSensitive ("$($nid):$ch") {`);
   for (const node of nodes) {
     for (const flag of node.flags) {
       if (!flag.short) {
@@ -115,7 +115,7 @@ filter ${p}_escapeStringWithSpecialChars {
     }
 
     function Get-FlagVal([int]$nid, [string]$cname) {
-        switch -Exact -CaseSensitive ("$nid:$cname") {`);
+        switch -Exact -CaseSensitive ("$($nid):$cname") {`);
   for (const node of nodes) {
     for (const flag of node.flags) {
       if (flag.value.kind === "none") {
