@@ -9,6 +9,7 @@ import {
   collectFlagCandidates,
   hasPositionalValues,
   psQuote,
+  sanitizeComment,
   shortStartCharPattern,
   shortStartPattern,
 } from "./utils";
@@ -31,11 +32,10 @@ function emitValueExpr(spec: StaticValueSpec): string {
 export function renderPowerShellScript(spec: StaticCompletionSpec): string {
   const { name, bin, fn, hasDynamic, nodes } = spec;
   const p = `__${fn}`;
+  const commentName = sanitizeComment(name);
   const lines: string[] = [];
 
-  lines.push(`# powershell completion for ${name} -*- shell-script -*-
-
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  lines.push(`# powershell completion for ${commentName} -*- shell-script -*-
 
 filter ${p}_escapeStringWithSpecialChars {
     $_ -replace '\\s|#|@|\\$|;|,|''|\\{|\\}|\\(|\\)|"|\\||<|>|&','\`$&'
@@ -306,6 +306,7 @@ ${groupCases}
 
   const digitNodes = nodes.filter((n) => n.hasDigitShort);
   const stopNodes = nodes.filter((n) => n.stopParsing !== "none");
+  const hasDynamicStop = stopNodes.some((n) => n.stopParsing === "dynamic");
   const helpNode = nodes.find((n) => n.isBuiltinHelp);
   const disabledNodes = nodes.filter((n) => n.positionalsDisabled);
 
@@ -348,8 +349,18 @@ ${groupCases}
       ? `$stop = switch ($node) {\n${stopNodes.map((node) => `        ${node.id} { ${psQuote(node.stopParsing)} }`).join("\n")}\n        default { 'none' }\n    }`
       : `$stop = 'none'`;
 
-  const dynamicStopGuard = hasDynamic
-    ? `\n    if ($stop -eq 'dynamic' -and $rem.Count -gt 0) { $useDynamic = $true }`
+  const dynamicStopGuard = hasDynamicStop
+    ? `\n    if ($stop -eq 'dynamic' -and $rem.Count -gt 0) {
+        $useDynamic = $true
+        if (-not ($rem -ccontains '--')) {
+            $dynHit = Find-InlineFlag $node $cur
+            if ($null -ne $dynHit) {
+                $MatchedInline = $true
+                $Flag = $dynHit.Flag
+                $MatchCur = $dynHit.Rhs
+            }
+        }
+    }`
     : "";
 
   const conflictInit =
@@ -360,7 +371,7 @@ ${groupCases}
   const helpBlock = helpNode
     ? `\n        if (-not $handled -and $node -eq ${helpNode.id}) {
             $hnode = 0; $hmiss = $false
-            foreach ($w in $words) { $hn = Get-Transition $hnode $w; if ($hn -lt 0) { $hmiss = $true; break }; $hnode = $hn }
+            foreach ($w in (@($words) + @($ddWords))) { $hn = Get-Transition $hnode $w; if ($hn -lt 0) { $hmiss = $true; break }; $hnode = $hn }
             if (-not $hmiss) { $Values = Filter-Items (Get-Subcmds $hnode $false) '' $cur $false }
             $Directive = $ShellCompDirectiveNoFileComp
             $handled = $true
@@ -378,14 +389,29 @@ ${groupCases}
 
   const dynamicBlock = hasDynamic
     ? `\n    if ($useDynamic) {
-        $reqArgs = @($prior.ToArray()) + @($cur)
-        $Out = & ${psQuote(bin)} complete '--' @reqArgs 2>$null
+        $legacyEmpty = ($PSVersionTable.PSVersion.Major -lt 6) -or ($PSVersionTable.PSVersion.Major -eq 7 -and $PSVersionTable.PSVersion.Minor -lt 3) -or ($PSNativeCommandArgumentPassing -eq 'Legacy')
+        $reqArgs = @($prior.ToArray() + @($cur) | ForEach-Object { if ($legacyEmpty -and $_ -eq '') { '""' } else { $_ } })
+        $prevOutEnc = $null
+        try {
+            $prevOutEnc = [Console]::OutputEncoding
+            [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        } catch {}
+        try {
+            $Out = & ${psQuote(bin)} complete '--' @reqArgs 2>$null
+        } finally {
+            if ($null -ne $prevOutEnc) {
+                try { [Console]::OutputEncoding = $prevOutEnc } catch {}
+            }
+        }
         if (-not $Out) { return }
         $OutArr = @($Out)
-        [int]$Directive = $OutArr[-1].TrimStart(':')
-        $OutArr = if ($OutArr.Count -gt 1) { $OutArr[0..($OutArr.Count - 2)] } else { @() }
+        [int]$Directive = 0
+        if ($OutArr.Count -gt 0 -and ([string]$OutArr[-1]) -cmatch '^:(\\d+)$') {
+            $Directive = [int]$Matches[1]
+            $OutArr = if ($OutArr.Count -gt 1) { $OutArr[0..($OutArr.Count - 2)] } else { @() }
+        }
         [Array]$Values = $OutArr | ForEach-Object {
-            $ItemName, $Description = $_.Split("\`t", 2)
+            $ItemName, $Description = ([string]$_).Split("\`t", 2)
             if (-not $Description) { $Description = ' ' }
             @{ Name = "$ItemName"; Description = "$Description" }
         }
@@ -409,11 +435,39 @@ ${groupCases}
         return ,$out.ToArray()
     }
 
+    function Find-InlineFlag([int]$nid, [string]$tok) {
+        if (-not ($tok -like '-*=*')) { return $null }
+        $eqIdx = $tok.IndexOf('=')
+        $lhs = $tok.Substring(0, $eqIdx)
+        $rhs = $tok.Substring($eqIdx + 1)
+        if ($lhs.StartsWith('--', [System.StringComparison]::Ordinal)) {
+            $fl = Get-LongFlag $nid $lhs.Substring(2)
+            if ($null -ne $fl -and $fl.Inline) {
+                return @{ Name = $fl.Name; Flag = $lhs; Rhs = $rhs }
+            }
+        } elseif ($lhs.Length -ge 2 -and (Test-ShortStart $nid ([string]$lhs[1]))) {
+            for ($j = 1; $j -lt $lhs.Length; $j++) {
+                $fl = Get-ShortFlag $nid ([string]$lhs[$j])
+                if ($null -eq $fl) { break }
+                if ($fl.Inline) {
+                    if ($j -eq $lhs.Length - 1) {
+                        return @{ Name = $fl.Name; Flag = $lhs; Rhs = $rhs }
+                    }
+                    break
+                }
+            }
+        }
+        return $null
+    }
+
     function Resolve-FlagVal($spec, [string]$vcur) {
         if ($spec.Kind -eq 'dynamic') { return @{ Dynamic = $true } }
         if ($spec.Kind -eq 'none') { return @{ Dynamic = $false; Dir = $ShellCompDirectiveNoFileComp; Items = @() } }
         $dir = [int]$spec.Dir
         $skip = (($dir -band ($ShellCompDirectiveFilterFileExt -bor $ShellCompDirectiveFilterDirs)) -ne 0)
+        if ($skip) {
+            return @{ Dynamic = $false; Dir = $dir; Items = (Filter-Items $spec.Items '' $vcur $true) }
+        }
         $delim = $spec.Delim
         if ($delim -and $vcur.Contains($delim)) {
             $lastIdx = $vcur.LastIndexOf($delim, [System.StringComparison]::Ordinal)
@@ -421,9 +475,9 @@ ${groupCases}
             $icur = $vcur.Substring($lastIdx + $delim.Length)
             $picked = [System.Collections.Generic.HashSet[string]]::new([string[]]$vcur.Substring(0, $lastIdx).Split([string[]]@($delim), [System.StringSplitOptions]::None), [System.StringComparer]::Ordinal)
             $avail = @($spec.Items | Where-Object { -not $picked.Contains([string]$_.V) })
-            return @{ Dynamic = $false; Dir = $dir; Items = (Filter-Items $avail $head $icur $skip) }
+            return @{ Dynamic = $false; Dir = $dir; Items = (Filter-Items $avail $head $icur $false) }
         }
-        return @{ Dynamic = $false; Dir = $dir; Items = (Filter-Items $spec.Items '' $vcur $skip) }
+        return @{ Dynamic = $false; Dir = $dir; Items = (Filter-Items $spec.Items '' $vcur $false) }
     }
 
     $node = 0
@@ -467,14 +521,9 @@ ${groupCases}
     $useDynamic = $false
     [int]$Directive = $ShellCompDirectiveNoFileComp
     [Array]$Values = @()
-    $IsEqualFlag = ($cur -like '-*=*')
+    $MatchedInline = $false
     $Flag = ''
-    $MatchCur = $cur
-    if ($IsEqualFlag) {
-        $eqIdx = $cur.IndexOf('=')
-        $Flag = $cur.Substring(0, $eqIdx)
-        $MatchCur = $cur.Substring($eqIdx + 1)
-    }${dynamicStopGuard}
+    $MatchCur = $cur${dynamicStopGuard}
     if (-not $useDynamic) {
         $used = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
         $words = [System.Collections.Generic.List[string]]::new()
@@ -551,25 +600,14 @@ ${conflictInit}
             $handled = $true
         }
         if (-not $handled -and -not $afterDd -and -not $stopped) {
-            if ($IsEqualFlag) {
-                $inlineHit = ''
-                if ($Flag.StartsWith('--', [System.StringComparison]::Ordinal)) {
-                    $fl = Get-LongFlag $node $Flag.Substring(2)
-                    if ($null -ne $fl -and $fl.Inline) { $inlineHit = $fl.Name }
-                } elseif ($Flag.Length -ge 2) {
-                    for ($j = 1; $j -lt $Flag.Length; $j++) {
-                        $fl = Get-ShortFlag $node ([string]$Flag[$j])
-                        if ($null -ne $fl -and $fl.Inline) {
-                            if ($j -eq $Flag.Length - 1) { $inlineHit = $fl.Name }
-                            break
-                        }
-                    }
-                }
-                if ($inlineHit -ne '') {
-                    $rv = Resolve-FlagVal (Get-FlagVal $node $inlineHit) $MatchCur
-                    if ($rv.Dynamic) { $useDynamic = $true } else { $Directive = $rv.Dir; $Values = $rv.Items }
-                    $handled = $true
-                }
+            $inlineHit = Find-InlineFlag $node $cur
+            if ($null -ne $inlineHit) {
+                $MatchedInline = $true
+                $Flag = $inlineHit.Flag
+                $MatchCur = $inlineHit.Rhs
+                $rv = Resolve-FlagVal (Get-FlagVal $node $inlineHit.Name) $MatchCur
+                if ($rv.Dynamic) { $useDynamic = $true } else { $Directive = $rv.Dir; $Values = $rv.Items }
+                $handled = $true
             }
             if (-not $handled -and $cur.StartsWith('-', [System.StringComparison]::Ordinal)) {
                 $Values = Filter-Items (Get-Flags $node $cur $used $conf) '' $cur $false
@@ -588,7 +626,7 @@ ${conflictInit}
                 } else {
                     $Directive = [int]$pv.Dir
                     $skip = (($Directive -band ($ShellCompDirectiveFilterFileExt -bor $ShellCompDirectiveFilterDirs)) -ne 0)
-                    $Values = Filter-Items (@($subs) + @($pv.Items)) '' $cur $skip
+                    $Values = if ($skip) { Filter-Items $pv.Items '' $cur $true } else { Filter-Items (@($subs) + @($pv.Items)) '' $cur $false }
                 }
             }
         }
@@ -597,20 +635,32 @@ ${conflictInit}
     if ((($Directive -band $ShellCompDirectiveFilterFileExt) -ne 0) -or
         (($Directive -band $ShellCompDirectiveFilterDirs) -ne 0)) {
         $isDirOnly = (($Directive -band $ShellCompDirectiveFilterDirs) -ne 0)
-        $exts = @($Values | ForEach-Object { ".$($_.Name.TrimStart('.'))" })
+        $exts = @($Values | ForEach-Object {
+            $e = $_.Name.TrimStart('.')
+            if ($e -ne '') { ".$e" }
+        })
         $sepIdx = $MatchCur.LastIndexOfAny([char[]]@('/', '\\'))
         $dirPrefix = if ($sepIdx -ge 0) { $MatchCur.Substring(0, $sepIdx + 1) } else { '' }
         $basePrefix = if ($sepIdx -ge 0) { $MatchCur.Substring($sepIdx + 1) } else { $MatchCur }
         $searchDir = if ($dirPrefix -ne '') { $dirPrefix } else { '.' }
         if (Test-Path -LiteralPath $searchDir -PathType Container) {
-            $entries = Get-ChildItem -LiteralPath $searchDir -ErrorAction SilentlyContinue | Where-Object {
-                $_.Name.StartsWith($basePrefix, [System.StringComparison]::OrdinalIgnoreCase) -and (
-                    $_.PSIsContainer -or (-not $isDirOnly -and ($exts -contains $_.Extension))
-                )
-            }
-            foreach ($entry in $entries) {
+            foreach ($entry in (Get-ChildItem -LiteralPath $searchDir -ErrorAction SilentlyContinue)) {
+                if (-not $entry.Name.StartsWith($basePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+                if (-not $entry.PSIsContainer) {
+                    if ($isDirOnly) { continue }
+                    if ($exts.Count -gt 0) {
+                        $extMatch = $false
+                        foreach ($ext in $exts) {
+                            if ($entry.Name.EndsWith($ext, [System.StringComparison]::OrdinalIgnoreCase)) {
+                                $extMatch = $true
+                                break
+                            }
+                        }
+                        if (-not $extMatch) { continue }
+                    }
+                }
                 $rel = "$dirPrefix$($entry.Name)" + $(if ($entry.PSIsContainer) { '/' } else { '' })
-                $full = if ($IsEqualFlag) { "$Flag=$rel" } else { $rel }
+                $full = if ($MatchedInline) { "$Flag=$rel" } else { $rel }
                 $sp = if ($entry.PSIsContainer) { '' } else { ' ' }
                 [System.Management.Automation.CompletionResult]::new(
                     ($full | ${p}_escapeStringWithSpecialChars) + $sp,
@@ -623,7 +673,7 @@ ${conflictInit}
         return
     }
 
-    if ($IsEqualFlag) {
+    if ($MatchedInline) {
         $Values = @($Values | ForEach-Object { @{ Name = "$Flag=$($_.Name)"; Description = $_.Description } })
     }
 

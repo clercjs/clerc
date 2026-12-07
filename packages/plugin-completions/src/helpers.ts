@@ -38,6 +38,14 @@ export const flagToArgvSpec = (flag: FlagDescriptor): ArgvFlagSpec => ({
   optionalValue: flag.implicitValue !== undefined,
 });
 
+export const isFileFilterDirective = (directive: number): boolean =>
+  (directive &
+    (ShellCompDirective.FilterFileExt | ShellCompDirective.FilterDirs)) !==
+  0;
+
+export const sanitizeCandidateValue = (value: string): string =>
+  value.replace(/[\r\n\t]+/g, "");
+
 export const sanitizeDescription = (description?: string): string =>
   description ? description.replace(/[\r\n\t]+/g, " ").trim() : "";
 
@@ -281,7 +289,7 @@ export async function completeFlagValue(
     resolved = normalizeResult(flag.complete, itemCurrent);
   }
 
-  if (!headPrefix) {
+  if (!headPrefix || isFileFilterDirective(resolved.directive)) {
     return resolved;
   }
 

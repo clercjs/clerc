@@ -25,9 +25,11 @@ import {
   extractEnumCandidates,
   filterAndDedupe,
   flagToArgvSpec,
+  isFileFilterDirective,
   matchInlineFlagValue,
   normalizeResult,
   resolveTargetNode,
+  sanitizeCandidateValue,
   sanitizeDescription,
 } from "./helpers";
 
@@ -254,7 +256,10 @@ export async function resolveCompletions(
     };
   }
 
-  if (subcommandCandidates.length === 0) {
+  if (
+    subcommandCandidates.length === 0 ||
+    isFileFilterDirective(positionalResolved.directive)
+  ) {
     return positionalResolved;
   }
 
@@ -268,11 +273,15 @@ export async function resolveCompletions(
 }
 
 export function formatCompletionOutput(resolved: ResolvedCompletions): string {
-  const lines = resolved.candidates.map((item) => {
+  const lines: string[] = [];
+  for (const item of resolved.candidates) {
+    const value = sanitizeCandidateValue(item.value);
+    if (!value) {
+      continue;
+    }
     const desc = sanitizeDescription(item.description);
-
-    return desc ? `${item.value}\t${desc}` : item.value;
-  });
+    lines.push(desc ? `${value}\t${desc}` : value);
+  }
   lines.push(`:${resolved.directive}`);
 
   return lines.join("\n");

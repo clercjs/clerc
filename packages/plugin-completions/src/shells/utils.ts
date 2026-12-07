@@ -1,5 +1,8 @@
 import type { StaticCandidate, StaticFlagSpec, StaticNodeSpec } from "../spec";
 
+export const sanitizeComment = (value: string): string =>
+  value.replace(/[\r\n]+/g, " ");
+
 export const shQuote = (value: string): string =>
   `'${value.replace(/'/g, "'\\''")}'`;
 

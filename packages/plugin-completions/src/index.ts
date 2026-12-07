@@ -182,6 +182,7 @@ export function completions(options: CompletionsOptions = {}): Command[] {
 
   const completionsCmd = command("completions <shell>", {
     description: "Generate shell completion scripts",
+    inheritGlobalFlags: false,
     args: {
       shell: { description: "Shell type", type: supportedShellEnum },
     },
@@ -196,6 +197,7 @@ export function completions(options: CompletionsOptions = {}): Command[] {
 
   const completeCmd = command("complete -- [input...]", {
     hidden: true,
+    inheritGlobalFlags: false,
     async run(ctx) {
       try {
         const resolved = await resolveCompletions(ctx.model, ctx.args.input, {
