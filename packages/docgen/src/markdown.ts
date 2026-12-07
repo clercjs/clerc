@@ -1,23 +1,21 @@
-import type {
-  CliModel,
-  CommandNode,
-  HelpDocument,
-  HelpOptionGroup,
-} from "clerc";
-import { buildHelpDocument } from "clerc";
+import type { HelpDocument, HelpOptionGroup } from "clerc";
 
-import type { DocgenOptions, DocgenSource, GeneratedDocFile } from "./shared";
+import type {
+  DocPage,
+  DocgenOptions,
+  DocgenSource,
+  GeneratedDocFile,
+} from "./shared";
 import {
-  collectDocNodes,
-  filterCommandGroups,
+  buildDocTree,
   formatDeprecationText,
+  formatFullCommandName,
   formatOptionMeta,
   formatOptionSpec,
   formatUsageLine,
   hasCustomGroupHeadings,
-  resolveModel,
-  resolveNode,
-  sanitizeSlugPart,
+  pathKey,
+  resolveDocPage,
   writeDocFiles,
 } from "./shared";
 
@@ -46,48 +44,47 @@ export interface MarkdownOptions extends DocgenOptions {
 
 type LinkResolver = (commandPath: readonly string[]) => string | undefined;
 
-const heading = (level: number, text: string): string =>
-  `${"#".repeat(Math.min(6, Math.max(1, Math.floor(level))))} ${text}`;
+const SAFE_YAML_KEY_RE = /^[A-Z_][\w-]*$/i;
 
-const escapeCell = (text: string): string =>
-  text.replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>");
+const heading = (level: number, text: string): string =>
+  `${"#".repeat(Math.min(6, Math.max(1, Math.floor(level))))} ${text.replace(/[\r\n]+/g, " ")}`;
+
+const maxBacktickRun = (text: string): number =>
+  (text.match(/`+/g) ?? []).reduce((max, m) => Math.max(max, m.length), 0);
+
+function codeFence(code: string, lang = ""): string {
+  const fence = "`".repeat(Math.max(3, maxBacktickRun(code) + 1));
+
+  return `${fence}${lang}\n${code}\n${fence}`;
+}
 
 function inlineCode(text: string): string {
-  if (!text.includes("`")) {
-    return `\`${text}\``;
-  }
-  const padded =
-    text.startsWith("`") || text.endsWith("`") ? ` ${text} ` : text;
+  const delim = "`".repeat(maxBacktickRun(text) + 1);
+  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
 
-  return `\`\`${padded}\`\``;
+  return `${delim}${pad}${text}${pad}${delim}`;
 }
+
+const escapeTablePipes = (text: string): string =>
+  text.replace(/(\\*)\|/g, "$1$1\\|");
+
+const escapeCell = (text: string): string =>
+  escapeTablePipes(text).replace(/\r?\n/g, "<br>");
+
+const escapeMetaCell = (text: string): string =>
+  escapeCell(text).replace(/(\\*)(_)/g, "$1$1\\_");
 
 const inlineCodeCell = (text: string): string =>
-  inlineCode(text.replace(/\|/g, "\\|"));
+  inlineCode(escapeTablePipes(text.replace(/\r?\n/g, " ")));
 
-const slugifyHeading = (text: string): string =>
-  text
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-");
+function formatListItem(text: string): string {
+  const [first = "", ...rest] = text.split(/\r?\n/);
 
-function formatMarkdownFilename(
-  commandPath: readonly string[],
-  extension = ".md",
-): string {
-  const base =
-    commandPath.length === 0
-      ? "index"
-      : commandPath.map(sanitizeSlugPart).join("-");
-
-  return `${base}${extension}`;
+  return [
+    `- ${first}`,
+    ...rest.map((line) => (line.length > 0 ? `  ${line}` : "")),
+  ].join("\n");
 }
-
-const fullCommandName = (doc: HelpDocument): string =>
-  doc.header.commandPath.length > 0
-    ? `${doc.header.name} ${doc.header.commandPath.join(" ")}`
-    : doc.header.name;
 
 function renderFrontmatter(
   doc: HelpDocument,
@@ -100,22 +97,22 @@ function renderFrontmatter(
     typeof option === "function"
       ? option(doc)
       : {
-          title: fullCommandName(doc),
+          title: formatFullCommandName(doc.header.name, doc.header.commandPath),
           ...(doc.header.description
             ? { description: doc.header.description }
             : {}),
         };
-  const entries = Object.entries(fields).filter(([, v]) => v !== undefined);
-  if (entries.length === 0) {
-    return "";
-  }
-  const rows = entries.map(([key, val]) =>
-    typeof val === "boolean" || typeof val === "number"
-      ? `${key}: ${String(val)}`
-      : `${key}: ${JSON.stringify(val)}`,
-  );
+  const rows = Object.entries(fields).flatMap(([key, val]) => {
+    const serialized = JSON.stringify(val);
 
-  return `---\n${rows.join("\n")}\n---\n\n`;
+    return serialized === undefined
+      ? []
+      : [
+          `${SAFE_YAML_KEY_RE.test(key) ? key : JSON.stringify(key)}: ${serialized}`,
+        ];
+  });
+
+  return rows.length > 0 ? `---\n${rows.join("\n")}\n---\n\n` : "";
 }
 
 function renderOptionGroupsMd(
@@ -149,7 +146,9 @@ function renderOptionGroupsMd(
           const meta = formatOptionMeta(opt);
           const desc = [
             ...(opt.description ? [escapeCell(opt.description)] : []),
-            ...(meta.length > 0 ? [`_${escapeCell(meta.join("; "))}_`] : []),
+            ...(meta.length > 0
+              ? [`_${escapeMetaCell(meta.join("; "))}_`]
+              : []),
           ].join(" ");
 
           return `| ${spec} | ${desc} |`;
@@ -159,17 +158,14 @@ function renderOptionGroupsMd(
   }
 }
 
-function renderMarkdownBody(
-  model: CliModel,
-  node: CommandNode,
-  doc: HelpDocument,
+function renderPageMarkdown(
+  page: DocPage,
   options: MarkdownOptions,
   linkResolver?: LinkResolver,
 ): string {
+  const { node, doc, fullName } = page;
   const baseLevel = options.headingLevel ?? 1;
-  const sections: string[] = [
-    heading(baseLevel, inlineCode(fullCommandName(doc))),
-  ];
+  const sections: string[] = [heading(baseLevel, inlineCode(fullName))];
 
   if (doc.header.description) {
     sections.push(doc.header.description);
@@ -181,12 +177,17 @@ function renderMarkdownBody(
   }
   const dep = formatDeprecationText(node.command?.deprecated);
   if (dep) {
-    sections.push(`> **Warning:** ${dep}.`);
+    sections.push(
+      `${dep
+        .split(/\r?\n/)
+        .map((line, i) => (i === 0 ? `> **Warning:** ${line}` : `> ${line}`))
+        .join("\n")}.`,
+    );
   }
 
   sections.push(
     heading(baseLevel + 1, "Usage"),
-    `\`\`\`sh\n${formatUsageLine(doc.usage)}\n\`\`\``,
+    codeFence(formatUsageLine(doc.usage), "sh"),
   );
 
   if (doc.arguments.length > 0) {
@@ -197,20 +198,14 @@ function renderMarkdownBody(
         "| --- | --- | --- | --- | --- |",
         ...doc.arguments.map(
           (arg) =>
-            `| ${inlineCodeCell(arg.token)} | ${arg.typeLabel ? inlineCodeCell(arg.typeLabel) : "—"} | ${arg.defaultText ? inlineCodeCell(arg.defaultText) : "—"} | ${arg.env ? inlineCodeCell(arg.env) : "—"} | ${arg.description ? escapeCell(arg.description) : ""} |`,
+            `| ${inlineCodeCell(arg.token)} | ${arg.typeLabel ? inlineCodeCell(arg.typeLabel) : "—"} | ${arg.defaultText === undefined ? "—" : inlineCodeCell(arg.defaultText)} | ${arg.env ? inlineCodeCell(arg.env) : "—"} | ${arg.description ? escapeCell(arg.description) : ""} |`,
         ),
       ].join("\n"),
     );
   }
 
-  const commandGroups = filterCommandGroups(
-    model,
-    node,
-    doc.commandGroups,
-    options,
-  );
-  if (commandGroups.length > 0) {
-    const multipleGroups = hasCustomGroupHeadings(commandGroups, [
+  if (doc.commandGroups.length > 0) {
+    const multipleGroups = hasCustomGroupHeadings(doc.commandGroups, [
       "Commands",
       "Subcommands",
     ]);
@@ -223,7 +218,7 @@ function renderMarkdownBody(
       );
     }
 
-    for (const group of commandGroups) {
+    for (const group of doc.commandGroups) {
       const groupLevel = multipleGroups ? baseLevel + 2 : baseLevel + 1;
       sections.push(
         heading(groupLevel, group.title),
@@ -233,11 +228,11 @@ function renderMarkdownBody(
           ...group.items.map((item) => {
             const href = linkResolver?.([...node.fullPath, item.name]);
             const nameCell = href
-              ? `[${inlineCode(item.name)}](${href})`
-              : inlineCode(item.name);
+              ? `[${inlineCodeCell(item.name)}](${href})`
+              : inlineCodeCell(item.name);
             const aliasText =
               item.aliases.length > 0
-                ? ` (${item.aliases.map(inlineCode).join(", ")})`
+                ? ` (${item.aliases.map(inlineCodeCell).join(", ")})`
                 : "";
             const badges = [
               ...(item.isDefault ? ["default"] : []),
@@ -248,7 +243,7 @@ function renderMarkdownBody(
             const desc = [
               ...(item.description ? [escapeCell(item.description)] : []),
               ...(badges.length > 0
-                ? [`_${escapeCell(badges.join("; "))}_`]
+                ? [`_${escapeMetaCell(badges.join("; "))}_`]
                 : []),
             ].join(" ");
 
@@ -275,14 +270,14 @@ function renderMarkdownBody(
       if (example.description) {
         sections.push(example.description);
       }
-      sections.push(`\`\`\`sh\n${example.command}\n\`\`\``);
+      sections.push(codeFence(example.command, "sh"));
     }
   }
 
   if (doc.notes.length > 0) {
     sections.push(
       heading(baseLevel + 1, "Notes"),
-      doc.notes.map((n) => `- ${n}`).join("\n"),
+      doc.notes.map(formatListItem).join("\n"),
     );
   }
 
@@ -294,46 +289,36 @@ export async function renderMarkdown(
   commandPath: readonly string[] = [],
   options: MarkdownOptions = {},
 ): Promise<string> {
-  const model = resolveModel(source);
-  const node = resolveNode(model, commandPath);
-  const doc = await buildHelpDocument(model, node);
+  const { page } = await resolveDocPage(source, commandPath, options);
 
-  return `${renderFrontmatter(doc, options.frontmatter)}${renderMarkdownBody(model, node, doc, options)}`;
+  return `${renderFrontmatter(page.doc, options.frontmatter)}${renderPageMarkdown(page, options)}`;
 }
 
 export async function renderSingleMarkdown(
   source: DocgenSource,
   options: MarkdownOptions = {},
 ): Promise<string> {
-  const model = resolveModel(source);
-  const nodes = collectDocNodes(model, options);
+  const tree = await buildDocTree(source, options);
+  if (tree.pages.length === 0) {
+    return "";
+  }
+
   const baseLevel = options.headingLevel ?? 1;
+  const hasRoot = tree.pages.some((p) => p.node.fullPath.length === 0);
+  const childLevel = hasRoot ? Math.min(6, baseLevel + 1) : baseLevel;
+  const linkResolver: LinkResolver = (commandPath) => {
+    const target = tree.byKey.get(pathKey(commandPath));
 
-  const anchorByKey = new Map(
-    nodes.map((node) => {
-      const name =
-        node.fullPath.length > 0
-          ? `${model.meta.name} ${node.fullPath.join(" ")}`
-          : model.meta.name;
+    return target ? `#${target.markdownAnchor}` : undefined;
+  };
 
-      return [node.fullPath.join(" "), `#${slugifyHeading(name)}`] as const;
-    }),
-  );
-  const linkResolver: LinkResolver = (commandPath) =>
-    anchorByKey.get(commandPath.join(" "));
-
-  const docs = await Promise.all(
-    nodes.map((node) => buildHelpDocument(model, node)),
-  );
-  const prefix = docs[0] ? renderFrontmatter(docs[0], options.frontmatter) : "";
-  const parts = nodes.map((node, i) =>
-    renderMarkdownBody(
-      model,
-      node,
-      docs[i],
+  const prefix = renderFrontmatter(tree.pages[0].doc, options.frontmatter);
+  const parts = tree.pages.map((page) =>
+    renderPageMarkdown(
+      page,
       {
         ...options,
-        headingLevel: i === 0 ? baseLevel : Math.min(6, baseLevel + 1),
+        headingLevel: page.node.fullPath.length === 0 ? baseLevel : childLevel,
       },
       linkResolver,
     ).trimEnd(),
@@ -346,33 +331,19 @@ export async function buildMarkdownDocs(
   source: DocgenSource,
   options: MarkdownOptions = {},
 ): Promise<readonly GeneratedDocFile[]> {
-  const model = resolveModel(source);
+  const tree = await buildDocTree(source, options);
   const extension = options.fileExtension ?? ".md";
-  const nodes = collectDocNodes(model, options);
-
-  const fileByKey = new Map(
-    nodes.map((node) => [
-      node.fullPath.join(" "),
-      formatMarkdownFilename(node.fullPath, extension),
-    ]),
-  );
   const linkResolver: LinkResolver = (commandPath) => {
-    const target = fileByKey.get(commandPath.join(" "));
+    const target = tree.byKey.get(pathKey(commandPath));
 
-    return target ? `./${target}` : undefined;
+    return target ? `./${target.markdownBasename}${extension}` : undefined;
   };
 
-  return Promise.all(
-    nodes.map(async (node) => {
-      const doc = await buildHelpDocument(model, node);
-
-      return {
-        filename: formatMarkdownFilename(node.fullPath, extension),
-        commandPath: node.fullPath,
-        content: `${renderFrontmatter(doc, options.frontmatter)}${renderMarkdownBody(model, node, doc, options, linkResolver)}`,
-      };
-    }),
-  );
+  return tree.pages.map((page) => ({
+    filename: `${page.markdownBasename}${extension}`,
+    commandPath: page.node.fullPath,
+    content: `${renderFrontmatter(page.doc, options.frontmatter)}${renderPageMarkdown(page, options, linkResolver)}`,
+  }));
 }
 
 export const generateMarkdownDocs = async (
