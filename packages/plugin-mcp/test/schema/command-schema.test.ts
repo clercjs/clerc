@@ -139,10 +139,46 @@ describe("input schema", () => {
     ]);
   });
 
-  it("rejects conflicting field names", () => {
+  it("rejects conflicting field names without colliding with Object.prototype", () => {
     expect(() =>
       schemaOf(command("greet <name>", { flags: { name: String } })),
     ).toThrow('defines "name" more than once');
+
+    const protoSchema = schemaOf(
+      command("fmt", { flags: { toString: String } }),
+    );
+
+    expect(z.toJSONSchema(protoSchema.inputSchema).properties).toHaveProperty(
+      "toString",
+    );
+  });
+
+  it("falls back safely when Standard Schema jsonSchema.input() throws or default is BigInt", () => {
+    const throwingSchema = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "test",
+        validate: (v: unknown) => ({ value: String(v) }),
+        jsonSchema: {
+          input: () => {
+            throw new Error("unrepresentable");
+          },
+        },
+      },
+    };
+    const { inputSchema } = schemaOf(
+      command("custom <val>", {
+        args: { val: { type: throwingSchema } },
+        flags: {
+          size: { type: BigInt, default: 10n, description: "Byte size" },
+        },
+      }),
+    );
+
+    expect(z.toJSONSchema(inputSchema).properties).toMatchObject({
+      val: { type: "string" },
+      size: { description: "Byte size (default: 10)" },
+    });
   });
 });
 
@@ -177,14 +213,25 @@ describe("argv", () => {
       "--depth=-1",
       "--tags=x",
       "--tags=y",
-      "--verbose",
-      "--verbose",
+      "--verbose=2",
       "--dry-run=false",
       "origin",
       "https://a",
       "https://b",
     ]);
     expect(toArgv({ name: "origin" })).toEqual(["remote", "add", "origin"]);
+    expect(toArgv({ name: "origin", verbose: 0 })).toEqual([
+      "remote",
+      "add",
+      "--verbose=0",
+      "origin",
+    ]);
+    expect(toArgv({ name: "origin", verbose: 1_000_000 })).toEqual([
+      "remote",
+      "add",
+      "--verbose=1000000",
+      "origin",
+    ]);
   });
 
   it('places parameters defined after "--" behind it', () => {
@@ -200,6 +247,12 @@ describe("argv", () => {
     expect(toArgv({ script: "build" })).toEqual(["run", "build"]);
     expect(() => toArgv({ script: "--force" })).toThrow(
       '"script" cannot start with "-"',
+    );
+
+    const rawDd = schemaOf(command("exec <cmd> --", {}));
+
+    expect(() => rawDd.toArgv({ cmd: "-foo" })).toThrow(
+      '"cmd" cannot start with "-"',
     );
   });
 

@@ -9,13 +9,14 @@ export function createRunner(
   options: McpOptions,
   bin: readonly string[],
   run: CliContext["run"],
+  cwd?: string,
 ): Runner {
   if (typeof options.execute === "function") {
     return options.execute;
   }
   if (options.execute === "inline") {
-    return inlineRunner(run);
+    return inlineRunner(run, cwd);
   }
 
-  return spawnRunner(bin, options.env);
+  return spawnRunner(bin, options.env, cwd);
 }

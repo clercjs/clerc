@@ -1,5 +1,3 @@
-import process from "node:process";
-
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { Command } from "clerc";
 import { command } from "clerc";
@@ -48,6 +46,7 @@ export const mcp = (options: McpOptions = {}): Command =>
         description: "Print the MCP client configuration",
       },
     },
+    inheritGlobalFlags: false,
     meta: { mcp: { enabled: false } },
     run: async ({ flags, model, run, terminal }) => {
       const bin = options.bin ?? defaultBin();
@@ -70,15 +69,12 @@ export const mcp = (options: McpOptions = {}): Command =>
         return;
       }
 
-      if (flags.cwd !== undefined) {
-        process.chdir(flags.cwd);
-      }
       const tools = createTools(model, options, {
         include,
         exclude,
         readOnly: flags.readOnly,
       });
-      const runner = createRunner(options, bin, run);
+      const runner = createRunner(options, bin, run, flags.cwd);
       const factory = async (): Promise<McpServer> =>
         createServer(model, tools, options, runner);
       await (flags.http ? http(factory, flags.port) : stdio(factory));

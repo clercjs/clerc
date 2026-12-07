@@ -7,10 +7,12 @@ export const spawnRunner =
   (
     [file, ...args]: readonly string[],
     env: Readonly<Record<string, string>> = {},
+    cwd?: string,
   ): Runner =>
   async (argv, signal) =>
     new Promise((resolve, reject) => {
       const child = spawn(file, [...args, ...argv], {
+        ...(cwd === undefined ? {} : { cwd }),
         env: {
           ...process.env,
           NO_COLOR: "1",

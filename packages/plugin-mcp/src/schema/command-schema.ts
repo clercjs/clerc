@@ -14,9 +14,9 @@ export function commandSchema(
   node: CommandNode,
   flags: readonly FlagDescriptor[],
 ): CommandSchema {
-  const shape: Record<string, z.ZodType> = {};
+  const shape: Record<string, z.ZodType> = Object.create(null);
   function define(name: string, schema: z.ZodType): void {
-    if (name in shape) {
+    if (Object.hasOwn(shape, name)) {
       throw new Error(
         `Command "${node.fullPath.join(" ")}" defines "${name}" more than once`,
       );
@@ -39,7 +39,8 @@ export function commandSchema(
 
   const mainArgs = node.args.filter((arg) => !arg.afterDoubleDash);
   const afterArgs = node.args.filter((arg) => arg.afterDoubleDash);
-  const hasAfterArgs = afterArgs.length > 0;
+  const hasDoubleDash =
+    afterArgs.length > 0 || Boolean(node.command?.argTokens.includes("--"));
   const passesRest = node.command?.stopParsing !== undefined;
   if (passesRest) {
     define(
@@ -54,10 +55,10 @@ export function commandSchema(
   return {
     inputSchema: z.strictObject(shape),
     toArgv: (input) => {
-      const main = positionalArgs(mainArgs, input, hasAfterArgs);
+      const main = positionalArgs(mainArgs, input, hasDoubleDash);
       const after = positionalArgs(afterArgs, input, false);
       const needsSeparator =
-        !hasAfterArgs &&
+        !hasDoubleDash &&
         (main.some((value) => value.startsWith("-")) ||
           (main.length > 0 &&
             (node.children.has(main[0]) || node.aliasIndex.has(main[0]))));

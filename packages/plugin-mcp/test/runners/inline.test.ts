@@ -49,4 +49,24 @@ describe("inlineRunner", () => {
       exitCode: 1,
     });
   });
+
+  it("recovers the queue after a rejected run", async () => {
+    let calls = 0;
+    const flaky = inlineRunner(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error("unexpected");
+      }
+      console.log("recovered");
+
+      return { ok: true, exitCode: 0 };
+    });
+
+    await expect(flaky(["a"], signal)).rejects.toThrow("unexpected");
+    await expect(flaky(["b"], signal)).resolves.toEqual({
+      stdout: "recovered\n",
+      stderr: "",
+      exitCode: 0,
+    });
+  });
 });

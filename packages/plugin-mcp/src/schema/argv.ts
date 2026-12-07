@@ -9,7 +9,7 @@ export function flagArgs(flag: FlagDescriptor, value: unknown): string[] {
     return [];
   }
   if (flag.kind === "counter") {
-    return Array.from<string>({ length: Number(value) }).fill(flag.target);
+    return [`${flag.target}=${String(value)}`];
   }
   if (flag.kind === "array") {
     return (value as unknown[]).map((item) => `${flag.target}=${String(item)}`);

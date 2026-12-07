@@ -45,7 +45,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-describe("stdio", () => {
+describe("stdio", { timeout: 30_000 }, () => {
   it("serves the example CLI", async () => {
     const client = await connectStdio([example, "mcp"]);
     const { tools } = await client.listTools();
@@ -110,7 +110,7 @@ describe("stdio", () => {
   });
 });
 
-describe("http", () => {
+describe("http", { timeout: 30_000 }, () => {
   it("serves over Streamable HTTP and shuts down on SIGINT", async () => {
     const port = await freePort();
     const server = spawn(

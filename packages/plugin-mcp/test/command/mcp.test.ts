@@ -1,8 +1,10 @@
 import path from "node:path";
 
 import { createMemoryTerminal } from "@clerc/test-utils";
+import { cli, command } from "clerc";
 import { describe, expect, it } from "vitest";
 
+import { mcp } from "../../src";
 import { createCli } from "../utils";
 
 describe("mcp command", () => {
@@ -32,6 +34,24 @@ describe("mcp command", () => {
             "--read-only",
           ],
         },
+      },
+    });
+  });
+
+  it("opts out of global required flags", async () => {
+    const terminal = createMemoryTerminal();
+    const app = cli({
+      name: "secured",
+      version: "1.0.0",
+      flags: { token: { type: String, required: true } },
+      commands: [command("ping", { run() {} }), mcp({ bin: ["secured"] })],
+    });
+    const res = await app.run(["mcp", "--print-config"], { terminal });
+
+    expect(res.ok).toBeTruthy();
+    expect(JSON.parse(terminal.stdoutText())).toEqual({
+      mcpServers: {
+        secured: { command: "secured", args: ["mcp"] },
       },
     });
   });

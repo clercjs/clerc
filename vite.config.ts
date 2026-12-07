@@ -6,7 +6,6 @@ export default defineConfig({
   },
   test: {
     disableConsoleIntercept: true,
-    testTimeout: 30_000,
     exclude: [...configDefaults.exclude, "**/.devenv/**"],
     coverage: {
       provider: "istanbul",

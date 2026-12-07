@@ -38,18 +38,24 @@ async function capture(run: () => Promise<number>): Promise<RunResult> {
   }
 }
 
-export function inlineRunner(run: CliContext["run"]): Runner {
+export function inlineRunner(run: CliContext["run"], cwd?: string): Runner {
   let queue = Promise.resolve<unknown>(undefined);
 
   return async (argv) => {
     const result = queue.then(async () =>
       capture(
         async () =>
-          (await run(argv, { terminal: createTerminal({ color: false }) }))
-            .exitCode,
+          (
+            await run(argv, {
+              terminal: createTerminal({
+                color: false,
+                ...(cwd === undefined ? {} : { cwd: () => cwd }),
+              }),
+            })
+          ).exitCode,
       ),
     );
-    queue = result;
+    queue = result.catch(() => {});
 
     return result;
   };
