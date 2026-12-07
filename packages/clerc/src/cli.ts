@@ -1,7 +1,7 @@
 import type { ThemeStyleMap } from "@clerc/theme";
 import { createTheme } from "@clerc/theme";
-import type { LoggerOptions } from "@clerc/logger";
-import { createLogger } from "@clerc/logger";
+import type { LoggerOptions } from "@clerc/ui";
+import { createLogger } from "@clerc/ui";
 
 import type { ContextualArgs, ExtractArgNames, InferCommandArgs } from "./args";
 import {

@@ -22,8 +22,8 @@ export type {
   SpinnerHandle,
   SpinnerOptions,
   TaskSpinner,
-} from "@clerc/logger";
-export { createLogger } from "@clerc/logger";
+} from "@clerc/ui";
+export { createLogger } from "@clerc/ui";
 export type {
   ArgCustomMeta,
   ArgDefinitionValue,

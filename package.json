@@ -33,6 +33,7 @@
     "@clerc/plugin-mcp": "workspace:*",
     "@clerc/plugin-update-notifier": "workspace:*",
     "@clerc/test-utils": "workspace:*",
+    "@clerc/ui": "workspace:*",
     "@so1ve/eslint-config": "catalog:lint",
     "@so1ve/prettier-config": "catalog:lint",
     "@types/node": "catalog:dev",

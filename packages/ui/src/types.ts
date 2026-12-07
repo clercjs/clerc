@@ -1,4 +1,3 @@
-import type { SpinnerOptions as ClackSpinnerOptions } from "@clack/prompts";
 import type { Theme } from "@clerc/theme";
 
 export type LogLevel = "silent" | "error" | "warn" | "info" | "debug";
@@ -24,7 +23,7 @@ export interface LogMethods<TReturn = LogEntry> {
 export type LogKind = keyof LogMethods;
 
 export interface SpinnerOptions {
-  readonly indicator?: ClackSpinnerOptions["indicator"];
+  readonly indicator?: "dots" | "timer";
   readonly cancelMessage?: string;
   readonly errorMessage?: string;
   readonly frames?: string[];

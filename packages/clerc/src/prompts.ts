@@ -1,1 +1,1 @@
-export * from "@clerc/logger/prompts";
+export * from "@clerc/ui/prompts";

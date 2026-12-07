@@ -1,8 +1,8 @@
-import type { Logger } from "@clerc/logger";
 import {
   ShellCompDirective,
   resolveCompletions,
 } from "@clerc/plugin-completions";
+import type { Logger } from "@clerc/ui";
 import type { Cli, CliModel } from "clerc";
 import { createMemoryTerminal } from "clerc";
 

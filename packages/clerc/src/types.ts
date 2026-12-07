@@ -1,5 +1,5 @@
 import type { ThemeStyleMap } from "@clerc/theme";
-import type { Logger, LoggerOptions } from "@clerc/logger";
+import type { Logger, LoggerOptions } from "@clerc/ui";
 
 import type { ArgDescriptor } from "./args";
 import type { Command } from "./command";

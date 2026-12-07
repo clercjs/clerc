@@ -1,5 +1,5 @@
-import { LOG_GUTTER, formatLogLabel } from "@clerc/logger";
 import type { Theme } from "@clerc/theme";
+import { LOG_GUTTER, formatLogLabel } from "@clerc/ui";
 
 import { formatCommandUsage } from "./help/document";
 import { findClosest } from "./suggest";

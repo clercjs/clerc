@@ -1,17 +1,19 @@
 {
-  "name": "@clerc/logger",
+  "name": "@clerc/ui",
   "version": "2.0.0-beta.5",
   "author": "Ray <i@mk1.io> (https://github.com/so1ve)",
   "type": "module",
-  "description": "Minimal CLI logger with aligned word labels.",
+  "description": "Clerc editorial terminal UI kit: aligned logger, boxes, spinners, and interactive prompts built on @clack/core.",
   "keywords": [
     "clerc",
     "cli",
-    "log",
+    "ui",
     "logger",
+    "prompts",
+    "spinner",
     "terminal"
   ],
-  "homepage": "https://github.com/clercjs/clerc/tree/main/packages/logger#readme",
+  "homepage": "https://github.com/clercjs/clerc/tree/main/packages/ui#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/clercjs/clerc.git",
@@ -38,7 +40,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@clack/prompts": "catalog:cli",
-    "@clerc/theme": "workspace:*"
+    "@clack/core": "catalog:cli",
+    "@clerc/theme": "workspace:*",
+    "fast-string-width": "catalog:cli"
   }
 }

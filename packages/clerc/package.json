@@ -39,8 +39,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@clerc/logger": "workspace:*",
     "@clerc/theme": "workspace:*",
+    "@clerc/ui": "workspace:*",
     "fast-string-width": "catalog:cli"
   }
 }
