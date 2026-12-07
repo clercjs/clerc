@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { StandardSchemaV1 } from "../src";
 import {
+  ClercError,
   ConstraintError,
   InvalidSchemaError,
   Types,
@@ -10,6 +11,7 @@ import {
   atLeastOne,
   command,
   group,
+  middleware,
   oneOf,
 } from "../src";
 
@@ -383,5 +385,87 @@ describe("Types and Standard Schema v1", () => {
       GLOBAL OPTIONS
         -h, --help                    Show help"
     `);
+  });
+
+  it("handles throwing jsonSchema.input(), rejects Infinity, safely stringifies BigInt/circular values, accepts empty constraint options, and detects cyclic middleware", async () => {
+    const terminal = createMemoryTerminal();
+
+    const throwingJsonSchema = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "mock-zod",
+        validate: () => ({ issues: [{ message: "invalid date" }] }),
+        jsonSchema: {
+          input() {
+            throw new Error("Date cannot be represented in JSON Schema");
+          },
+        },
+      },
+    };
+
+    const app = createTestBaseCli({
+      commands: [
+        command("check", {
+          flags: [
+            {
+              at: throwingJsonSchema,
+              rawNum: Number,
+              boundedNum: Types.Number(),
+            },
+            oneOf({ alpha: Boolean }, { beta: Boolean }, {}),
+          ],
+          run() {},
+        }),
+      ],
+    });
+
+    // Throwing jsonSchema.input() still reports ValidationError (exitCode 2)
+    const schemaRes = await app.run(["check", "--at", "bad", "--alpha"], {
+      terminal,
+    });
+
+    expect(schemaRes.ok).toBeFalsy();
+    expect(schemaRes.exitCode).toBe(2);
+    expect(schemaRes.error).toBeInstanceOf(ValidationError);
+
+    // Number and Types.Number() reject Infinity / -Infinity
+    for (const argv of [
+      ["check", "--alpha", "--raw-num", "Infinity"],
+      ["check", "--alpha", "--raw-num=-Infinity"],
+      ["check", "--alpha", "--bounded-num", "Infinity"],
+      ["check", "--alpha", "--bounded-num=-Infinity"],
+    ]) {
+      const res = await app.run(argv, { terminal });
+
+      expect(res.ok).toBeFalsy();
+      expect(res.error).toBeInstanceOf(ValidationError);
+    }
+
+    // ValidationError safely formats BigInt and circular objects and preserves explicit error .name
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    const bigintErr = new ValidationError("--limit", 10n, [
+      { message: "too small" },
+    ]);
+    const circErr = new ValidationError("--obj", circular, [
+      { message: "bad object" },
+    ]);
+
+    expect(bigintErr.message).toBe("invalid value 10 for '--limit'");
+    expect(bigintErr.name).toBe("ValidationError");
+    expect(circErr.message).toBe("invalid value [object Object] for '--obj'");
+    expect(new ClercError("x").name).toBe("ClercError");
+    expect(new ConstraintError("x").name).toBe("ConstraintError");
+
+    // Cyclic middleware graph throws InvalidSchemaError instead of stack overflow
+    const mwA: any = middleware({ run: async (_c, next) => next() });
+    const mwB = middleware({ use: [mwA] });
+    mwA.use = [mwB];
+    const cyclicCli = createTestBaseCli({
+      use: [mwA],
+      commands: [command("ok", { run() {} })],
+    });
+
+    expect(() => cyclicCli.buildModel()).toThrow(InvalidSchemaError);
   });
 });

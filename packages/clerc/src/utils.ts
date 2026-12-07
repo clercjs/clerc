@@ -33,7 +33,9 @@ export function kebabCase(str: string): string {
       for (let j = i; j < str.length; j++) {
         const ch = str.charCodeAt(j);
         out +=
-          ch >= 65 && ch <= 90 ? `-${String.fromCharCode(ch + 32)}` : str[j];
+          ch >= 65 && ch <= 90
+            ? `${j > 0 && str.charCodeAt(j - 1) !== 45 ? "-" : ""}${String.fromCharCode(ch + 32)}`
+            : str[j];
       }
 
       return out;
@@ -41,6 +43,14 @@ export function kebabCase(str: string): string {
   }
 
   return str;
+}
+
+export function safeStringify(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
 }
 
 export const formatFlagName = (name: string): string =>

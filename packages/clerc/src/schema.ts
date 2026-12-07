@@ -1,4 +1,10 @@
 import { InvalidSchemaError, ValidationError } from "./errors";
+import {
+  INVALID_BOOL_MSG,
+  INVALID_COUNTER_MSG,
+  parseBooleanLiteral,
+  parseCounterLiteral,
+} from "./parser";
 import { findClosest } from "./suggest";
 import type { IsAny } from "./utils";
 import { plural } from "./utils";
@@ -93,7 +99,7 @@ export interface CounterSchema extends ClercSchema<number> {
 export type FlagKind = "boolean" | "counter" | "array" | "single";
 
 export type TypeConverter = (
-  raw: string,
+  raw: unknown,
   target: string,
 ) => unknown | Promise<unknown>;
 
@@ -113,8 +119,13 @@ const parseNumber = (raw: string): number =>
   raw.trim() === "" ? Number.NaN : Number(raw);
 
 const convertNumber: TypeConverter = (raw, target) => {
-  const num = parseNumber(raw);
-  if (Number.isNaN(num)) {
+  const num =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string"
+        ? parseNumber(raw)
+        : Number.NaN;
+  if (!Number.isFinite(num)) {
     throw new ValidationError(target, raw, [
       { message: "expected a valid number" },
     ]);
@@ -122,6 +133,37 @@ const convertNumber: TypeConverter = (raw, target) => {
 
   return num;
 };
+
+export function convertBoolean(raw: unknown, target: string): boolean {
+  if (typeof raw === "boolean") {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    const parsed = parseBooleanLiteral(raw);
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+
+  throw new ValidationError(target, raw, [{ message: INVALID_BOOL_MSG }]);
+}
+
+export function convertCounter(raw: unknown, target: string): number {
+  if (typeof raw === "boolean") {
+    return raw ? 1 : 0;
+  }
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    const parsed = parseCounterLiteral(raw);
+    if (parsed !== undefined) {
+      return typeof parsed === "number" ? parsed : parsed ? 1 : 0;
+    }
+  }
+
+  throw new ValidationError(target, raw, [{ message: INVALID_COUNTER_MSG }]);
+}
 
 const stringJsonSchema = (): Record<string, unknown> => ({ type: "string" });
 
@@ -132,9 +174,13 @@ function readStandardJsonSchema(
   if (!input) {
     return stringJsonSchema();
   }
-  const { $schema: _, ...rest } = input({ target: "draft-2020-12" });
+  try {
+    const { $schema: _, ...rest } = input({ target: "draft-2020-12" });
 
-  return rest;
+    return rest;
+  } catch {
+    return stringJsonSchema();
+  }
 }
 
 const createSchemaConverter =
@@ -144,7 +190,7 @@ const createSchemaConverter =
     if (result.issues) {
       const error = new ValidationError(target, raw, result.issues);
       const { enum: values } = readStandardJsonSchema(schema);
-      if (Array.isArray(values)) {
+      if (typeof raw === "string" && Array.isArray(values)) {
         const candidates = values.filter(
           (v): v is string => typeof v === "string",
         );
@@ -164,6 +210,11 @@ const createSchemaConverter =
 const createFunctionConverter =
   (fn: TypeFunction<any>): TypeConverter =>
   (raw, target) => {
+    if (typeof raw !== "string") {
+      throw new ValidationError(target, raw, [
+        { message: "expected a string" },
+      ]);
+    }
     try {
       return fn(raw);
     } catch (error) {
@@ -178,6 +229,7 @@ function describeSingle(type: SingleType): TypeDescriptor {
     return {
       kind: "boolean",
       display: "boolean",
+      convert: convertBoolean,
       toJsonSchema: () => ({ type: "boolean" }),
     };
   }
@@ -209,6 +261,7 @@ function describeSingle(type: SingleType): TypeDescriptor {
       ? {
           kind: "counter",
           display,
+          convert: createSchemaConverter(type),
           toJsonSchema: () => readStandardJsonSchema(type),
         }
       : {
@@ -258,20 +311,25 @@ const fail = (
 const createSchema = <T>(
   display: string,
   jsonSchema: Readonly<Record<string, unknown>>,
-  validate: (raw: string) => StandardSchemaV1Result<T>,
+  validate: (raw: unknown) => StandardSchemaV1Result<T>,
 ): ClercSchema<T> => ({
   display,
   "~standard": {
     version: 1,
     vendor: "clerc",
-    validate: (value) => validate(String(value)),
+    validate,
     jsonSchema: { input: () => ({ ...jsonSchema }) },
   },
 });
 
 const Counter: CounterSchema = {
   ...createSchema<number>("count", { type: "integer", minimum: 0 }, (raw) => {
-    const num = parseNumber(raw);
+    const num =
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string"
+          ? parseNumber(raw)
+          : Number.NaN;
 
     return Number.isInteger(num) && num >= 0
       ? { value: num }
@@ -289,7 +347,7 @@ function Enum<const T extends string>(...values: readonly T[]): ClercSchema<T> {
     values.join("|"),
     { type: "string", enum: [...values] },
     (raw) =>
-      values.includes(raw as T)
+      typeof raw === "string" && values.includes(raw as T)
         ? { value: raw as T }
         : fail(`expected one of: ${values.map((v) => `'${v}'`).join(", ")}`),
   );
@@ -340,8 +398,13 @@ function createNumericSchema(
       ...(max !== undefined && { maximum: max }),
     },
     (raw) => {
-      const num = parseNumber(raw);
-      if (kind === "integer" ? !Number.isInteger(num) : Number.isNaN(num)) {
+      const num =
+        typeof raw === "number"
+          ? raw
+          : typeof raw === "string"
+            ? parseNumber(raw)
+            : Number.NaN;
+      if (kind === "integer" ? !Number.isInteger(num) : !Number.isFinite(num)) {
         return fail(`expected ${noun}`);
       }
       if (min !== undefined && num < min) {
@@ -398,6 +461,9 @@ function StringType(options: StringSchemaOptions = {}): ClercSchema<string> {
       ...(pattern !== undefined && { pattern: pattern.source }),
     },
     (raw) => {
+      if (typeof raw !== "string") {
+        return fail("expected a string");
+      }
       const value = trim ? raw.trim() : raw;
       if (nonEmpty && value.length === 0) {
         return fail("expected a non-empty string");
@@ -490,15 +556,32 @@ function validateArrayConstraints(
   }
 }
 
+export async function convertResolvedSingle(
+  convert: TypeConverter | undefined,
+  target: string,
+  value: unknown,
+): Promise<unknown> {
+  if (convert) {
+    return convert(value, target);
+  }
+  if (typeof value !== "string") {
+    throw new ValidationError(target, value, [
+      { message: "expected a string" },
+    ]);
+  }
+
+  return value;
+}
+
 export async function convertItemList(
   convert: TypeConverter | undefined,
   target: string,
-  items: readonly string[],
+  items: readonly unknown[],
   constraints?: ArrayConstraintOptions,
 ): Promise<unknown[]> {
-  const converted = convert
-    ? await Promise.all(items.map((item) => convert(item, target)))
-    : [...items];
+  const converted = await Promise.all(
+    items.map((item) => convertResolvedSingle(convert, target, item)),
+  );
   if (constraints) {
     validateArrayConstraints(target, converted, constraints);
   }

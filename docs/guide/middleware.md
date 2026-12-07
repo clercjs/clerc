@@ -34,7 +34,7 @@ const app = cli({
 
 All middleware-injected data lives in `ctx.state`, keeping Clerc's built-in context properties (`ctx.args`, `ctx.flags`, `ctx.log`, `ctx.terminal`, `ctx.help`, `ctx.model`) isolated from naming collisions.
 
-Use the object form of `middleware({ use, flags, check, onError, setup, run })` to declare flags and return derived state directly from `setup(ctx)`. Both the middleware's own `run(ctx, next)` (for `try / finally` resource cleanup) and all downstream middlewares and commands receive the inferred `ctx.state` type automatically:
+Use the object form of `middleware({ use, flags, resolve, check, onError, setup, run })` to declare flags and return derived state directly from `setup(ctx)`. Both the middleware's own `run(ctx, next)` (for `try / finally` resource cleanup) and all downstream middlewares and commands receive the inferred `ctx.state` type automatically:
 
 ```ts
 import { cli, command, middleware } from "clerc";
@@ -100,3 +100,7 @@ declare module "clerc" {
   }
 }
 ```
+
+## Pre-Validation Input Resolution (`resolve`)
+
+Use `resolve(ctx)` on a middleware to backfill unprovided arguments or flags from external sources (such as config files or interactive prompts) **after** CLI/env parsing and **before** defaults, required checks, constraints, and `check()` run. Precedence is strictly enforced as `CLI > env > resolve hooks (in order) > default`, and `ctx.validateFlag` / `ctx.validateArg` let plugins validate candidate values against the command schema on the spot.

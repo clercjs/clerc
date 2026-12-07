@@ -55,6 +55,7 @@ export interface Command {
   readonly stopParsing?: StopParsingOption;
   readonly group?: string;
   readonly hidden?: boolean;
+  readonly inheritGlobalFlags?: boolean;
   readonly deprecated?: boolean | string;
   readonly examples?: MetaAsyncGetter<readonly ExampleInput[]>;
   readonly notes?: MetaAsyncGetter<readonly string[]>;
@@ -87,6 +88,7 @@ interface CommandSharedOptions<
     InferMiddlewaresState<Use>
   >;
   readonly hidden?: boolean;
+  readonly inheritGlobalFlags?: boolean;
   readonly deprecated?: boolean | string;
   readonly examples?: MetaAsyncGetter<readonly ExampleInput[]>;
   readonly notes?: MetaAsyncGetter<readonly string[]>;
@@ -203,6 +205,7 @@ export function command(spec: string, opts: Record<string, any> = {}): Command {
     onError: opts.onError,
     stopParsing: opts.stopParsing,
     hidden: opts.hidden,
+    inheritGlobalFlags: opts.inheritGlobalFlags,
     deprecated: opts.deprecated,
     examples: opts.examples,
     notes: opts.notes,

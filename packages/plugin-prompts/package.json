@@ -1,21 +1,22 @@
 {
-  "name": "@clerc/logger",
+  "name": "@clerc/plugin-prompts",
   "version": "2.0.0-beta.5",
   "author": "Ray <i@mk1.io> (https://github.com/so1ve)",
   "type": "module",
-  "description": "Minimal CLI logger with aligned word labels.",
+  "description": "Clerc plugin that automatically prompts for missing required arguments and flags on interactive TTYs.",
   "keywords": [
     "clerc",
+    "clerc-plugin",
     "cli",
-    "log",
-    "logger",
+    "prompts",
+    "interactive",
     "terminal"
   ],
-  "homepage": "https://github.com/clercjs/clerc/tree/main/packages/logger#readme",
+  "homepage": "https://github.com/clercjs/clerc/tree/main/packages/plugin-prompts#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/clercjs/clerc.git",
-    "directory": "/"
+    "directory": "packages/plugin-prompts"
   },
   "bugs": {
     "url": "https://github.com/clercjs/clerc/issues"
@@ -24,7 +25,6 @@
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.mjs",
-    "./prompts": "./dist/prompts.mjs",
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.mts",
@@ -38,7 +38,13 @@
     "access": "public"
   },
   "dependencies": {
-    "@clack/prompts": "catalog:cli",
-    "@clerc/theme": "workspace:*"
+    "@clerc/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@clerc/test-utils": "workspace:*",
+    "clerc": "workspace:*"
+  },
+  "peerDependencies": {
+    "clerc": "^2.0.0-beta.0 || ^2.0.0"
   }
 }

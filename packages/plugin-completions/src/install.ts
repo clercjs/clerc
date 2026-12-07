@@ -57,14 +57,36 @@ const psSingleQuote = (value: string): string =>
 const envOr = (value: string | undefined, fallback: string): string =>
   value && value.length > 0 ? value : fallback;
 
-export function detectShell(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): SupportedShell | undefined {
-  const base = env.SHELL?.trim()
+const shellBasename = (
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined =>
+  env.SHELL?.trim()
     .split(/[\\/]/)
     .at(-1)
     ?.replace(/\.exe$/i, "")
     .toLowerCase();
+
+function isWindowsPowerShell(
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  const base = shellBasename(env);
+  if (base === "powershell") {
+    return true;
+  }
+  if (base === "pwsh" || !env.PSModulePath) {
+    return false;
+  }
+
+  return (
+    /(?:^|[;\\/])WindowsPowerShell(?:[;\\/]|$)/i.test(env.PSModulePath) &&
+    !/(?:^|[;\\/])PowerShell(?:[;\\/]|$)/i.test(env.PSModulePath)
+  );
+}
+
+export function detectShell(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): SupportedShell | undefined {
+  const base = shellBasename(env);
 
   if (base === "zsh" || base === "bash" || base === "fish") {
     return base;
@@ -94,7 +116,7 @@ export function resolveInstallPlan(
   options: ResolveInstallPlanOptions = {},
 ): CompletionInstallPlan {
   const env = options.env ?? process.env;
-  const home = env.HOME ?? env.USERPROFILE ?? homedir();
+  const home = envOr(env.HOME, envOr(env.USERPROFILE, homedir()));
   const safeName = name.replace(/[^\w.-]/g, "_");
   const markerStart = `# >>> ${name} completions >>>`;
   const markerEnd = `# <<< ${name} completions <<<`;
@@ -168,13 +190,16 @@ export function resolveInstallPlan(
     }
 
     case "powershell": {
+      const psDocsDir = isWindowsPowerShell(env)
+        ? "WindowsPowerShell"
+        : "PowerShell";
       const rcPath = envOr(
         env.PROFILE,
         process.platform === "win32"
           ? join(
               home,
               "Documents",
-              "PowerShell",
+              psDocsDir,
               "Microsoft.PowerShell_profile.ps1",
             )
           : join(xdgConfig, "powershell", "Microsoft.PowerShell_profile.ps1"),
@@ -203,18 +228,24 @@ export function resolveInstallPlan(
   }
 }
 
+const detectEol = (content: string): "\r\n" | "\n" =>
+  content.includes("\r\n") ? "\r\n" : "\n";
+
 function findMarkedRange(
   lines: readonly string[],
   markerStart: string,
   markerEnd: string,
 ): readonly [start: number, end: number] | undefined {
-  const start = lines.indexOf(markerStart);
-  if (start === -1) {
-    return undefined;
+  let openStart = -1;
+  for (const [i, line] of lines.entries()) {
+    if (line === markerStart) {
+      openStart = i;
+    } else if (line === markerEnd && openStart !== -1) {
+      return [openStart, i];
+    }
   }
-  const end = lines.indexOf(markerEnd, start + 1);
 
-  return end === -1 ? undefined : [start, end];
+  return undefined;
 }
 
 function upsertMarkedBlock(
@@ -223,25 +254,27 @@ function upsertMarkedBlock(
   markerEnd: string,
   block: string,
 ): string | undefined {
-  const lines = content.split("\n");
+  const eol = detectEol(content);
+  const lines = content.split(/\r?\n/);
+  const blockLines = block.split(/\r?\n/);
   const range = findMarkedRange(lines, markerStart, markerEnd);
   let next: string;
   if (range) {
     const [start, end] = range;
     next = [
       ...lines.slice(0, start),
-      ...block.split("\n"),
+      ...blockLines,
       ...lines.slice(end + 1),
-    ].join("\n");
+    ].join(eol);
   } else if (content.trim().length === 0) {
-    next = `${block}\n`;
+    next = `${blockLines.join(eol)}${eol}`;
   } else {
-    const sep = content.endsWith("\n\n")
+    const sep = content.endsWith(`${eol}${eol}`)
       ? ""
-      : content.endsWith("\n")
-        ? "\n"
-        : "\n\n";
-    next = `${content}${sep}${block}\n`;
+      : content.endsWith(eol)
+        ? eol
+        : `${eol}${eol}`;
+    next = `${content}${sep}${blockLines.join(eol)}${eol}`;
   }
 
   return next === content ? undefined : next;
@@ -252,7 +285,8 @@ function removeMarkedBlock(
   markerStart: string,
   markerEnd: string,
 ): string | undefined {
-  const lines = content.split("\n");
+  const eol = detectEol(content);
+  const lines = content.split(/\r?\n/);
   const range = findMarkedRange(lines, markerStart, markerEnd);
   if (!range) {
     return undefined;
@@ -265,7 +299,7 @@ function removeMarkedBlock(
     end++;
   }
 
-  const joined = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n");
+  const joined = [...lines.slice(0, start), ...lines.slice(end + 1)].join(eol);
   const next = joined.trim().length === 0 ? "" : joined;
 
   return next === content ? undefined : next;

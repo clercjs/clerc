@@ -1,11 +1,12 @@
 import type { CheckInput } from "./check";
+import { InvalidSchemaError } from "./errors";
 import type {
   FlagsInput,
   InferFlagsInput,
   MergeFlagsTypes,
   ValidateFlagsInput,
 } from "./flags";
-import type { ErrorHandler, MiddlewareContext } from "./types";
+import type { ErrorHandler, MiddlewareContext, ResolveFn } from "./types";
 import type { Prettify } from "./utils";
 
 export const MIDDLEWARE_NODE: unique symbol = Symbol.for("clerc.middleware");
@@ -27,6 +28,7 @@ export interface Middleware<
   readonly [MIDDLEWARE_NODE]: true;
   readonly "use"?: readonly Middleware<any, any>[];
   readonly "flags"?: FlagsInput;
+  readonly "resolve"?: ResolveFn<any>;
   readonly "check"?: CheckInput<any, any>;
   readonly "onError"?: ErrorHandler<any, any>;
   readonly "setup"?: (ctx: MiddlewareContext<any, any>) => unknown;
@@ -74,6 +76,9 @@ export interface MiddlewareOptions<
 > {
   readonly use?: Use;
   readonly flags?: ValidateFlagsInput<F>;
+  readonly resolve?: ResolveFn<
+    MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>
+  >;
   readonly check?: CheckInput<
     Record<string, any>,
     MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>
@@ -119,6 +124,7 @@ export function middleware(
     [MIDDLEWARE_NODE]: true,
     use: input.use,
     flags: input.flags as FlagsInput | undefined,
+    resolve: input.resolve,
     check: input.check,
     onError: input.onError,
     setup: input.setup,
@@ -130,14 +136,22 @@ export function expandMiddlewares(
   list: readonly Middleware<any, any>[],
   seen = new Set<Middleware<any, any>>(),
   out: Middleware<any, any>[] = [],
+  visiting = new Set<Middleware<any, any>>(),
 ): Middleware<any, any>[] {
   for (const mw of list) {
     if (seen.has(mw)) {
       continue;
     }
-    if (mw.use && mw.use.length > 0) {
-      expandMiddlewares(mw.use, seen, out);
+    if (visiting.has(mw)) {
+      throw new InvalidSchemaError(
+        "Cyclic middleware dependency detected in 'use'.",
+      );
     }
+    visiting.add(mw);
+    if (mw.use && mw.use.length > 0) {
+      expandMiddlewares(mw.use, seen, out, visiting);
+    }
+    visiting.delete(mw);
     if (!seen.has(mw)) {
       seen.add(mw);
       out.push(mw);

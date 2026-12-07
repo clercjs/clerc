@@ -1,4 +1,4 @@
-import { createLogger } from "@clerc/logger";
+import { createLogger } from "@clerc/ui";
 import type { PropType, VNodeChild } from "vue";
 import { computed, defineComponent, h, onBeforeUnmount, ref, watch } from "vue";
 

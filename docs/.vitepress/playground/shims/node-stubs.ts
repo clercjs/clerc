@@ -1,5 +1,3 @@
-import * as clack from "./clack.ts";
-
 // node:tty
 export class WriteStream {
   public hasColors(): boolean {
@@ -42,9 +40,5 @@ export function dirname(p: string): string {
 export const createRequire =
   () =>
   (specifier: string): unknown => {
-    if (specifier === "@clack/prompts") {
-      return clack;
-    }
-
     throw new Error(`Dynamic require not supported in browser: ${specifier}`);
   };

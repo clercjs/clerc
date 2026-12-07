@@ -5,6 +5,7 @@ import type {
   CliContext,
   CommandContext,
   FlagsDefinition,
+  InvokeInput,
   Logger,
   MiddlewareContext,
   MiddlewareOptions,
@@ -20,6 +21,7 @@ import {
   command,
   exclusive,
   group,
+  kebabCase,
   middleware,
   oneOf,
   together,
@@ -430,5 +432,68 @@ describe("core combinator static types & discriminated union narrowing", () => {
     void new ConstraintError("constraint violation");
     void new ClercError("domain failure");
     void new ClercError("auth failure", { code: "ERR_AUTH" });
+  });
+
+  it("types middleware.resolve() flags and validation helpers", () => {
+    middleware({
+      flags: {
+        config: { type: String, short: "c" },
+      },
+      async resolve(ctx) {
+        expectTypeOf(ctx.flags.config).toEqualTypeOf<string | undefined>();
+        const check = await ctx.validateFlag("config", "a.json");
+        if (check.ok) {
+          expectTypeOf(check.value).toEqualTypeOf<unknown>();
+        } else {
+          expectTypeOf(check.message).toEqualTypeOf<string>();
+        }
+
+        return { flags: {}, args: {} };
+      },
+    });
+  });
+
+  it("matches runtime flag inference for custom boolean converters, inactive counters/defaults, PresentValue<boolean>, and invoke/kebabCase", () => {
+    const boolSchema = {} as StandardSchemaV1<string, boolean>;
+    const parseYes = (s: string): boolean => s === "yes";
+
+    command("infer-check", {
+      inheritGlobalFlags: false,
+      flags: [
+        {
+          customFn: parseYes,
+          customFnOpts: { type: parseYes },
+          customSchema: boolSchema,
+          nativeBool: Boolean,
+        },
+        exclusive(
+          { count: Types.Counter },
+          { mode: { type: String, default: "auto" } },
+          {},
+        ),
+        oneOf({ a: Boolean }, { b: String }),
+      ],
+      run(ctx) {
+        expectTypeOf(ctx.flags.customFn).toEqualTypeOf<boolean | undefined>();
+        expectTypeOf(ctx.flags.customFnOpts).toEqualTypeOf<
+          boolean | undefined
+        >();
+        expectTypeOf(ctx.flags.customSchema).toEqualTypeOf<
+          boolean | undefined
+        >();
+        expectTypeOf(ctx.flags.nativeBool).toEqualTypeOf<boolean>();
+        expectTypeOf(ctx.flags.count).toEqualTypeOf<number>();
+        expectTypeOf(ctx.flags.mode).toEqualTypeOf<string>();
+        expectTypeOf(ctx.flags.a).toEqualTypeOf<boolean>();
+        expectTypeOf(ctx.flags.b).toEqualTypeOf<string | undefined>();
+        expectTypeOf(ctx.invoke).toBeFunction();
+      },
+    });
+
+    const app = cli({ name: "typed", run() {} });
+    expectTypeOf(app.invoke).toBeFunction();
+    expectTypeOf(kebabCase).toEqualTypeOf<(str: string) => string>();
+    const input: InvokeInput = { commandPath: [] };
+    void input;
   });
 });

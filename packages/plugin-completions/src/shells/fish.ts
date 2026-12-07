@@ -9,6 +9,7 @@ import {
   collectFlagCandidates,
   fishQuote,
   hasPositionalValues,
+  sanitizeComment,
   shortStartCharPattern,
   shortStartPattern,
 } from "./utils";
@@ -41,9 +42,11 @@ function emitValueBody(spec: StaticValueSpec, indent: string): string[] {
 export function renderFishScript(spec: StaticCompletionSpec): string {
   const { name, bin, fn, hasDynamic, nodes } = spec;
   const p = `__${fn}`;
+  const commentName = sanitizeComment(name);
+  const qName = fishQuote(name);
   const lines: string[] = [];
 
-  lines.push(`# fish completion for ${name} -*- shell-script -*-\n`);
+  lines.push(`# fish completion for ${commentName} -*- shell-script -*-\n`);
 
   lines.push(
     `function ${p}_transition --no-scope-shadowing\n    set _next_node ""\n    switch "$argv[1]:$argv[2]"`,
@@ -288,6 +291,7 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
 
   const digitNodes = nodes.filter((n) => n.hasDigitShort);
   const stopNodes = nodes.filter((n) => n.stopParsing !== "none");
+  const hasDynamicStop = stopNodes.some((n) => n.stopParsing === "dynamic");
   const helpNode = nodes.find((n) => n.isBuiltinHelp);
   const disabledNodes = nodes.filter((n) => n.positionalsDisabled);
 
@@ -326,8 +330,49 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
     ),
   );
 
+  lines.push(`function ${p}_match_inline --no-scope-shadowing
+    set _inline_hit ""
+    set _inline_lhs ""
+    set _inline_rhs ""
+    if not string match -q -- "-*=*" "$argv[2]"
+        return 1
+    end
+    set -l _eq_parts (string split -m 1 -- "=" "$argv[2]")
+    set -l _lhs "$_eq_parts[1]"
+    set -l _rhs "$_eq_parts[2]"
+    if string match -q -- "--*" "$_lhs"
+        set -l _fn (string sub -s 3 -- "$_lhs")
+        if ${p}_flag_long "$argv[1]" "$_fn"; and test $_fl_inline -eq 1
+            set _inline_hit "$_fl_name"
+            set _inline_lhs "$_lhs"
+            set _inline_rhs "$_rhs"
+            return 0
+        end
+    else if test (string length -- "$_lhs") -ge 2; and ${p}_is_short_start "$argv[1]" (string sub -s 2 -l 1 -- "$_lhs")
+        set -l _llen (string length -- "$_lhs")
+        for _j in (seq 2 $_llen)
+            set -l _ch (string sub -s $_j -l 1 -- "$_lhs")
+            if not ${p}_flag_short "$argv[1]" "$_ch"
+                break
+            end
+            if test $_fl_inline -eq 1
+                if test $_j -eq $_llen
+                    set _inline_hit "$_fl_name"
+                    set _inline_lhs "$_lhs"
+                    set _inline_rhs "$_rhs"
+                    return 0
+                end
+                break
+            end
+        end
+    end
+    return 1
+end
+`);
+
   if (hasDynamic) {
     lines.push(`function ${p}_dynamic
+    set -l flagPrefix "$argv[1]"
     set -l args (commandline -opc)
     set -l lastArg (commandline -ct)
     set -l results (${fishQuote(bin)} complete -- $args[2..-1] "$lastArg" 2> /dev/null)
@@ -338,28 +383,50 @@ export function renderFishScript(spec: StaticCompletionSpec): string {
             break
         end
     end
-    set -l comps $results[1..-2]
-    set -l directiveLine $results[-1]
-    set -l flagPrefix (string match -r -- '-.*=' "$lastArg")
-    for comp in $comps
-        printf "%s%s\\n" "$flagPrefix" "$comp"
+    set -l comps $results
+    set -l directiveLine ":0"
+    set -l directive 0
+    if test (count $results) -gt 0; and string match -qr -- '^:[0-9]+$' "$results[-1]"
+        set directiveLine "$results[-1]"
+        set directive (string sub --start 2 -- "$directiveLine")
+        set comps $results[1..-2]
     end
-    printf "%s\\n" "$directiveLine"
+    set -l _file_mask ${fishBit("$directive", ShellCompDirective.FilterFileExt)}
+    set -l _dir_mask ${fishBit("$directive", ShellCompDirective.FilterDirs)}
+    set -l _out_prefix "$flagPrefix"
+    if test $_file_mask -eq 1; or test $_dir_mask -eq 1
+        set _out_prefix ""
+    end
+    set -l _lines
+    for comp in $comps
+        set -a _lines "$_out_prefix$comp"
+    end
+    set -a _lines "$directiveLine"
+    set --global ${p}_perform_completion_once_result $_lines
 end
 `);
   }
 
-  const dynFallback = hasDynamic
-    ? `        ${p}_dynamic`
-    : `        printf ":${ShellCompDirective.NoFileComp}\\n"`;
+  const dynFallback = (prefixExpr: string): string =>
+    hasDynamic
+      ? `        ${p}_dynamic ${prefixExpr}`
+      : `        set --global ${p}_perform_completion_once_result ":${ShellCompDirective.NoFileComp}"`;
 
   const stopCase =
     stopNodes.length > 0
       ? `\n    switch $_node\n${stopNodes.map((node) => `        case ${node.id}\n            set _stop ${node.stopParsing}`).join("\n")}\n    end`
       : "";
 
-  const dynamicStopGuard = hasDynamic
-    ? `\n    if test "$_stop" = dynamic; and test (count $_rem) -gt 0\n        ${p}_dynamic\n        return\n    end`
+  const dynamicStopGuard = hasDynamicStop
+    ? `\n    if test "$_stop" = dynamic; and test (count $_rem) -gt 0
+        set -l _dyn_prefix ""
+        if not contains -- "--" $_rem; and ${p}_match_inline $_node "$lastArg"
+            set _dyn_prefix "$_inline_lhs="
+            set --global ${p}_inline_prefix "$_dyn_prefix"
+        end
+        ${p}_dynamic "$_dyn_prefix"
+        return
+    end`
     : "";
 
   const conflictCall =
@@ -368,9 +435,9 @@ end
   const helpBlock = helpNode
     ? `\n    if test $_node -eq ${helpNode.id}
         set -l _hnode 0
-        for _w in $_words
+        for _w in $_words $_dd_words
             if not ${p}_transition $_hnode "$_w"
-                printf ":${ShellCompDirective.NoFileComp}\\n"
+                set --global ${p}_perform_completion_once_result ":${ShellCompDirective.NoFileComp}"
                 return
             end
             set _hnode $_next_node
@@ -400,6 +467,7 @@ end
     set -l _skip_filter "$argv[4]"
     set -l _plen (string length -- "$_cur")
     set -l _seen
+    set -l _lines
     for _item in $_emit_list
         set -l _val (string split -m 1 -- $_tab "$_item")[1]
         if test "$_skip_filter" -eq 0
@@ -411,27 +479,29 @@ end
             end
             set -a _seen "$_val"
         end
-        printf "%s%s\\n" "$_prefix" "$_item"
+        set -a _lines "$_prefix$_item"
     end
-    printf ":%s\\n" "$_dir"
+    set -a _lines ":$_dir"
+    set --global ${p}_perform_completion_once_result $_lines
 end
 
 function ${p}_emit_flag_val --no-scope-shadowing
     set -l _fprefix "$argv[1]"
     set -l _vcur "$argv[2]"
     if test "$_val_kind" = dynamic
-${dynFallback}
+${dynFallback('"$_fprefix"')}
         return
     end
     if test "$_val_kind" = none
-        printf ":${ShellCompDirective.NoFileComp}\\n"
+        set --global ${p}_perform_completion_once_result ":${ShellCompDirective.NoFileComp}"
         return
     end
-    set -l _skip 0
     set -l _file_mask ${fishBit("$_val_dir", ShellCompDirective.FilterFileExt)}
     set -l _dir_mask ${fishBit("$_val_dir", ShellCompDirective.FilterDirs)}
     if test $_file_mask -eq 1; or test $_dir_mask -eq 1
-        set _skip 1
+        set -l _emit_list $_val_items
+        ${p}_emit_filtered "" "$_vcur" "$_val_dir" 1
+        return
     end
     if test -n "$_val_delim"; and string match -q -- "*$_val_delim*" "$_vcur"
         set -l _parts (string split -r -m 1 -- "$_val_delim" "$_vcur")
@@ -445,14 +515,15 @@ ${dynFallback}
                 set -a _emit_list "$_item"
             end
         end
-        ${p}_emit_filtered "$_fprefix$_head" "$_icur" "$_val_dir" "$_skip"
+        ${p}_emit_filtered "$_fprefix$_head" "$_icur" "$_val_dir" 0
     else
         set -l _emit_list $_val_items
-        ${p}_emit_filtered "$_fprefix" "$_vcur" "$_val_dir" "$_skip"
+        ${p}_emit_filtered "$_fprefix" "$_vcur" "$_val_dir" 0
     end
 end
 
 function ${p}_perform_completion
+    set --global ${p}_inline_prefix ""
     set -l _tab (printf '\\t')
     set -l args (commandline -opc)
     set -l lastArg (commandline -ct)
@@ -640,33 +711,11 @@ function ${p}_perform_completion
     set -l _dd_cnt (count $_dd_words)
     set -l _conf${conflictCall}
     if test $_after_dd -eq 0; and test $_stopped -eq 0
-        if string match -q -- "-*=*" "$lastArg"
-            set -l _eq_parts (string split -m 1 -- "=" "$lastArg")
-            set -l _lhs "$_eq_parts[1]"
-            set -l _rhs "$_eq_parts[2]"
-            set -l _inline_hit ""
-            if string match -q -- "--*" "$_lhs"
-                set -l _fn (string sub -s 3 -- "$_lhs")
-                if ${p}_flag_long $_node "$_fn"; and test $_fl_inline -eq 1
-                    set _inline_hit "$_fl_name"
-                end
-            else if test (string length -- "$_lhs") -ge 2
-                set -l _llen (string length -- "$_lhs")
-                for _j in (seq 2 $_llen)
-                    set -l _ch (string sub -s $_j -l 1 -- "$_lhs")
-                    if ${p}_flag_short $_node "$_ch"; and test $_fl_inline -eq 1
-                        if test $_j -eq $_llen
-                            set _inline_hit "$_fl_name"
-                        end
-                        break
-                    end
-                end
-            end
-            if test -n "$_inline_hit"
-                ${p}_flag_val $_node "$_inline_hit"
-                ${p}_emit_flag_val "$_lhs=" "$_rhs"
-                return
-            end
+        if ${p}_match_inline $_node "$lastArg"
+            set --global ${p}_inline_prefix "$_inline_lhs="
+            ${p}_flag_val $_node "$_inline_hit"
+            ${p}_emit_flag_val "$_inline_lhs=" "$_inline_rhs"
+            return
         end
         if string match -q -- "-*" "$lastArg"
             set -l _out_items
@@ -686,7 +735,7 @@ function ${p}_perform_completion
     end${disabledBlock}
     ${p}_pos_val $_node
     if test "$_val_kind" = dynamic
-${dynFallback}
+${dynFallback('""')}
         return
     end
     if test "$_val_kind" = none
@@ -694,21 +743,22 @@ ${dynFallback}
         ${p}_emit_filtered "" "$lastArg" ${ShellCompDirective.NoFileComp} 0
         return
     end
-    set -l _skip 0
     set -l _file_mask ${fishBit("$_val_dir", ShellCompDirective.FilterFileExt)}
     set -l _dir_mask ${fishBit("$_val_dir", ShellCompDirective.FilterDirs)}
     if test $_file_mask -eq 1; or test $_dir_mask -eq 1
-        set _skip 1
+        set -l _emit_list $_val_items
+        ${p}_emit_filtered "" "$lastArg" "$_val_dir" 1
+        return
     end
     set -l _emit_list $_sub_items $_val_items
-    ${p}_emit_filtered "" "$lastArg" "$_val_dir" "$_skip"
+    ${p}_emit_filtered "" "$lastArg" "$_val_dir" 0
 end
 
 function ${p}_perform_completion_once
     if test -n "$${p}_perform_completion_once_result"
         return 0
     end
-    set --global ${p}_perform_completion_once_result (${p}_perform_completion)
+    ${p}_perform_completion
     if test -z "$${p}_perform_completion_once_result"
         return 1
     end
@@ -717,6 +767,7 @@ end
 
 function ${p}_clear_perform_completion_once_result
     set --erase ${p}_perform_completion_once_result
+    set --erase ${p}_inline_prefix
 end
 
 function ${p}_requires_order_preservation
@@ -762,12 +813,10 @@ function ${p}_prepare_completions
     set -l dirfilter ${fishBit("$directive", "$shellCompDirectiveFilterDirs")}
     if test $filefilter -eq 1; or test $dirfilter -eq 1
         set -l lastArg (commandline -ct)
-        set -l flagPrefix ""
+        set -l flagPrefix "$${p}_inline_prefix"
         set -l matchCur "$lastArg"
-        if string match -q -- "-*=*" "$lastArg"
-            set -l eqParts (string split -m 1 -- "=" "$lastArg")
-            set flagPrefix "$eqParts[1]="
-            set matchCur "$eqParts[2]"
+        if test -n "$flagPrefix"
+            set matchCur (string sub -s (math (string length -- "$flagPrefix") + 1) -- "$lastArg")
         end
         set -l dirPrefix ""
         set -l basePrefix "$matchCur"
@@ -782,8 +831,7 @@ function ${p}_prepare_completions
         end
         set -l extList
         for rawItem in $${p}_comp_results
-            set -l ext (string replace -r '^-.*=' '' -- "$rawItem")
-            set ext (string trim -l -c '.' -- "$ext")
+            set -l ext (string trim -l -c '.' -- "$rawItem")
             if test -n "$ext"
                 set -a extList "$ext"
             end
@@ -801,10 +849,14 @@ function ${p}_prepare_completions
                 if test -d "$entry"
                     set -a matched "$flagPrefix$dirPrefix$base/"
                 else if test $dirfilter -eq 0
-                    for ext in $extList
-                        if string match -q -- "*.$ext" "$base"
-                            set -a matched "$flagPrefix$dirPrefix$base"
-                            break
+                    if test (count $extList) -eq 0
+                        set -a matched "$flagPrefix$dirPrefix$base"
+                    else
+                        for ext in $extList
+                            if string match -q -- "*.$ext" "$base"
+                                set -a matched "$flagPrefix$dirPrefix$base"
+                                break
+                            end
                         end
                     end
                 end
@@ -817,10 +869,6 @@ function ${p}_prepare_completions
     set -l nospace ${fishBit("$directive", "$shellCompDirectiveNoSpace")}
     set -l nofiles ${fishBit("$directive", "$shellCompDirectiveNoFileComp")}
 
-    if test $nospace -eq 0; and test $nofiles -eq 0
-        return 0
-    end
-
     set -l numComps (count $${p}_comp_results)
     if test $numComps -eq 0
         if test $nofiles -eq 1
@@ -830,13 +878,22 @@ function ${p}_prepare_completions
         end
     end
 
+    if test $nospace -ne 0; and test $numComps -eq 1
+        set -l _tab (printf '\\t')
+        set -l split (string split --max 1 -- "$_tab" $${p}_comp_results[1])
+        set -l lastChar (string sub -s -1 -- "$split[1]")
+        if test -n "$split[1]"; and not contains -- "$lastChar" "/" "=" ":" "@" ","
+            set --global ${p}_comp_results "$split[1]" "$split[1]."
+        end
+    end
+
     return 0
 end
 
-complete -c ${name} -e
-complete -c ${name} -n '${p}_clear_perform_completion_once_result'
-complete -c ${name} -n 'not ${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'
-complete -c ${name} -k -n '${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'`);
+complete -c ${qName} -e
+complete -c ${qName} -n '${p}_clear_perform_completion_once_result'
+complete -c ${qName} -n 'not ${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'
+complete -c ${qName} -k -n '${p}_requires_order_preservation && ${p}_prepare_completions' -f -a '$${p}_comp_results'`);
 
   return lines.join("\n");
 }

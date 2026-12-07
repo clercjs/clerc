@@ -9,6 +9,9 @@ export default defineConfig({
   target: "node24",
   dts: true,
   minify: true,
+  outputOptions: {
+    keepNames: true,
+  },
   exports: {
     inlinedDependencies: false,
   },

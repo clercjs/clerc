@@ -107,9 +107,10 @@ await app.runMain();
 | 包名                                                                           | 用途                                                                                             |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | `clerc`                                                                        | 核心组合子（`cli`、`command`、`middleware`、`group`、`use`）、POSIX 解析器、帮助输出和参数校验。 |
-| `@clerc/logger`                                                                | 独立终端日志库（已由 `clerc` 重导出为 `ctx.log` 与 `createLogger`）。                            |
+| `@clerc/ui`                                                                    | 独立终端 UI 工具库：日志、方框、Spinner 与交互提问（已由 `clerc` 和 `clerc/prompts` 重导出）。   |
 | `@clerc/theme`                                                                 | 零依赖语义化 ANSI 主题与终端能力检测（已由 `clerc` 重导出）。                                    |
 | [`@clerc/plugin-completions`](/zh/official-plugins/plugin-completions)         | 生成并驱动 Bash、Zsh、Fish 与 PowerShell 自动补全（`completions()`）。                           |
 | [`@clerc/plugin-mcp`](/zh/official-plugins/plugin-mcp)                         | 将任意 CLI 暴露为 Model Context Protocol 服务器（`mcp()`），支持 stdio 与 Streamable HTTP。      |
 | [`@clerc/plugin-update-notifier`](/zh/official-plugins/plugin-update-notifier) | 零依赖后台 npm 版本更新检查中间件（`updateNotifier()`）。                                        |
+| [`@clerc/plugin-prompts`](/zh/guide/prompts#自动缺参补全)                      | 交互式 TTY 下自动提示补齐缺失的必填参数与选项（`fallbackPrompts()`）。                           |
 | [`@clerc/docgen`](/zh/official-plugins/docgen)                                 | 直接从 CLI 定义生成 Unix `man(7)` 手册页与 Markdown 参考文档。                                   |

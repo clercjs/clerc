@@ -6,7 +6,7 @@ import type {
   CompletionResult,
   FlagDescriptor,
 } from "clerc";
-import { getCommandFlags } from "clerc";
+import { getCommandFlags, kebabCase } from "clerc";
 
 import { ShellCompDirective } from "./directives";
 import {
@@ -15,6 +15,7 @@ import {
   extractEnumCandidates,
   normalizeResult,
   resolveTargetNode,
+  sanitizeCandidateValue,
   sanitizeDescription,
 } from "./helpers";
 
@@ -22,12 +23,6 @@ const DOUBLE_DASH = "--";
 
 const toCamelCase = (str: string): string =>
   str.replace(/-([a-z\d])/g, (_, ch: string) => ch.toUpperCase());
-
-const toKebabCase = (str: string): string =>
-  str
-    .replace(/([a-z\d])([A-Z])/g, "$1-$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
-    .toLowerCase();
 
 export interface StaticCandidate {
   readonly value: string;
@@ -105,17 +100,26 @@ export interface StaticCompletionSpec {
   readonly nodes: readonly StaticNodeSpec[];
 }
 
-export const sanitizeIdentifier = (name: string): string =>
-  name.replace(/[-:./\s]/g, "_");
+export function sanitizeIdentifier(name: string): string {
+  const sanitized = name.replace(/\W/g, "_");
+  if (!sanitized) {
+    return "_";
+  }
+
+  return /^\d/.test(sanitized) ? `_${sanitized}` : sanitized;
+}
 
 function collectLongParseNames(flag: FlagDescriptor): readonly string[] {
   const base = new Set<string>();
   function addVariants(raw: string): void {
     base.add(raw);
     base.add(toCamelCase(raw));
-    base.add(toKebabCase(raw));
+    base.add(kebabCase(raw));
   }
   addVariants(flag.name);
+  if (flag.target.startsWith("--")) {
+    base.add(flag.target.slice(2));
+  }
   for (const alias of flag.aliases) {
     addVariants(alias);
   }
@@ -129,13 +133,23 @@ function collectLongParseNames(flag: FlagDescriptor): readonly string[] {
   return [...all];
 }
 
-const toStaticCandidates = (
+function toStaticCandidates(
   items: readonly CompletionCandidate[],
-): readonly StaticCandidate[] =>
-  items.map((item) => ({
-    value: item.value,
-    description: sanitizeDescription(item.description),
-  }));
+): readonly StaticCandidate[] {
+  const out: StaticCandidate[] = [];
+  for (const item of items) {
+    const value = sanitizeCandidateValue(item.value);
+    if (!value) {
+      continue;
+    }
+    out.push({
+      value,
+      description: sanitizeDescription(item.description),
+    });
+  }
+
+  return out;
+}
 
 function fromStaticResult(result: CompletionResult): StaticValueSpec {
   const resolved = normalizeResult(result, "");

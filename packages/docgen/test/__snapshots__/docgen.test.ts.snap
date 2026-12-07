@@ -40,7 +40,7 @@ acme deploy [options] <env> [region]
 
 | Option | Description |
 | --- | --- |
-| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
 | \`-q, --quiet\` | Suppress non-error output |
 | \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
@@ -98,7 +98,7 @@ acme <command> [options]
 
 | Option | Description |
 | --- | --- |
-| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
 | \`-q, --quiet\` | Suppress non-error output |
 | \`-v, --verbose\` | Enable verbose debug logging |
 | \`-V, --version\` | Show version |
@@ -135,7 +135,7 @@ acme <command> [options]
 
 | Option | Description |
 | --- | --- |
-| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
 | \`-q, --quiet\` | Suppress non-error output |
 | \`-v, --verbose\` | Enable verbose debug logging |
 | \`-V, --version\` | Show version |
@@ -177,7 +177,7 @@ acme deploy [options] <env> [region]
 
 | Option | Description |
 | --- | --- |
-| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
 | \`-q, --quiet\` | Suppress non-error output |
 | \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
@@ -222,7 +222,7 @@ acme db [command] [options]
 
 | Option | Description |
 | --- | --- |
-| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
 | \`-q, --quiet\` | Suppress non-error output |
 | \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
@@ -251,7 +251,7 @@ acme db migrate [options]
 
 | Option | Description |
 | --- | --- |
-| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
 | \`-q, --quiet\` | Suppress non-error output |
 | \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
@@ -272,7 +272,7 @@ acme db seed [options]
 
 | Option | Description |
 | --- | --- |
-| \`--token <string>\` | API token _env: ACME_TOKEN_ |
+| \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
 | \`-q, --quiet\` | Suppress non-error output |
 | \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
@@ -324,11 +324,11 @@ Clerc Maintainers
 exports[`@clerc/docgen > renders roff man(7) pages with escaping, environment, and see-also cross-references > man: deploy 1`] = `
 ".TH "ACME\\-DEPLOY" "1" "2026\\-12\\-07" "acme v2.0.0" "User Commands"
 .SH NAME
-acme\\-deploy \\- Deploy service | handle .dot and 'quote and C:\\\\path
+acme\\-deploy \\- Deploy service | handle .dot and 'quote and C:\\(rspath
 .SH SYNOPSIS
 \\fBacme deploy\\fR [\\fIoptions\\fR] \\fI<env>\\fR \\fI[region]\\fR
 .SH DESCRIPTION
-Deploy service | handle .dot and 'quote and C:\\\\path
+Deploy service | handle .dot and 'quote and C:\\(rspath
 .PP
 Aliases: \\fBd\\fR
 .SH ARGUMENTS
@@ -425,11 +425,11 @@ acme \\- Acme deployment toolkit
 .SH DESCRIPTION
 Acme deployment toolkit
 .SH COMMANDS
-.SS Deployment
+.SS "Deployment"
 .TP
 \\fBdeploy\\fR, \\fBd\\fR
-Deploy service | handle .dot and 'quote and C:\\\\path
-.SS Other Commands
+Deploy service | handle .dot and 'quote and C:\\(rspath
+.SS "Other Commands"
 .TP
 \\fBdb\\fR
 Database operations

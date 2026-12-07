@@ -12,7 +12,6 @@ const SKIPPED_IMPORTS = new Set(["LiveRunContext", "PlaygroundScenario"]);
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const shimsDir = path.resolve(import.meta.dirname, "shims");
 const utilShim = path.resolve(shimsDir, "util.ts");
-const clackShim = path.resolve(shimsDir, "clack.ts");
 const nodeStubsShim = path.resolve(shimsDir, "node-stubs.ts");
 
 const WORKSPACE_ENTRIES: Readonly<Record<string, string>> = Object.fromEntries(
@@ -22,7 +21,6 @@ const WORKSPACE_ENTRIES: Readonly<Record<string, string>> = Object.fromEntries(
 );
 
 const BROWSER_SHIMS: Readonly<Record<string, string>> = {
-  "@clack/prompts": clackShim,
   "node:fs/promises": nodeStubsShim,
   "node:module": nodeStubsShim,
   "node:os": nodeStubsShim,
@@ -103,7 +101,8 @@ function isWorkspacePackageImporter(importer?: string): boolean {
   return (
     normalized.includes("/packages/clerc/") ||
     normalized.includes("/packages/theme/") ||
-    normalized.includes("/packages/logger/") ||
+    normalized.includes("/packages/ui/") ||
+    normalized.includes("/packages/plugin-prompts/") ||
     normalized.includes("/packages/plugin-mcp/") ||
     normalized.includes("/packages/plugin-completions/")
   );

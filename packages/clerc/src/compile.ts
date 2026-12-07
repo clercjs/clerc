@@ -28,16 +28,23 @@ import type {
 } from "./types";
 import { formatVersion } from "./utils";
 
+export interface DefaultDispatch {
+  readonly parser: ArgvParser;
+  readonly allowsVersion: boolean;
+  readonly allowsHelp: boolean;
+  readonly acceptsArgs: boolean;
+}
+
 export interface CompiledNodeRuntime {
   readonly userFlags: CompiledFlags;
   readonly knownFlagNames: readonly string[];
   readonly parser: ArgvParser;
+  defaultDispatch?: DefaultDispatch;
   readonly args?: CompiledArgs;
   readonly constraints: readonly FlagConstraint[];
   readonly checks: readonly CheckFn[];
   readonly middlewares: readonly Middleware<any, any>[];
   readonly errorHandlers: readonly ErrorHandler<any, any>[];
-  defaultAcceptsArgs: boolean;
   readonly hasBuiltinHelp: boolean;
   readonly hasBuiltinVersion: boolean;
   readonly hasBuiltinQuiet: boolean;
@@ -64,19 +71,19 @@ interface CompileCliInput {
   readonly defaultCommand?: Command;
 }
 
-interface ScopeEnv {
-  readonly middlewares: readonly Middleware<any, any>[];
-  readonly directFlagInputs: readonly FlagsInput[];
-  readonly directChecks: readonly CheckInput<any, any>[];
-  readonly directErrorHandlers: readonly ErrorHandler<any, any>[];
+interface ScopedErrorHandler {
+  readonly handler: ErrorHandler<any, any>;
+  readonly middleware?: Middleware<any, any>;
 }
 
-const EMPTY_ENV: ScopeEnv = {
-  middlewares: [],
-  directFlagInputs: [],
-  directChecks: [],
-  directErrorHandlers: [],
-};
+interface ScopeEnv {
+  readonly middlewares: readonly Middleware<any, any>[];
+  readonly localMiddlewares: ReadonlySet<Middleware<any, any>>;
+  readonly directFlagInputs: readonly FlagsInput[];
+  readonly directChecks: readonly CheckInput<any, any>[];
+  readonly errorHandlers: readonly ScopedErrorHandler[];
+  readonly inheritGlobalFlags: boolean;
+}
 
 export const formatCliVersion = (meta: CliMeta): string =>
   `${meta.name} ${formatVersion(meta.version)}`.trim();
@@ -140,6 +147,7 @@ function registerBuiltinCommands(
   meta: CliMeta,
   helpOptions: false | HelpOptions,
   envs: Map<CommandNode, ScopeEnv>,
+  builtinEnv: ScopeEnv,
 ): void {
   if (meta.version && !tree.findNode(["version"])) {
     const node = tree.register({
@@ -149,12 +157,13 @@ function registerBuiltinCommands(
       name: "version",
       argTokens: [],
       description: "Show version",
+      inheritGlobalFlags: false,
       builtin: true,
       run(ctx) {
         ctx.terminal.stdout(formatCliVersion(ctx.model.meta));
       },
     });
-    envs.set(node, EMPTY_ENV);
+    envs.set(node, builtinEnv);
   }
 
   if (
@@ -170,6 +179,7 @@ function registerBuiltinCommands(
       name,
       argTokens,
       description: "Show help for a command",
+      inheritGlobalFlags: false,
       builtin: true,
       args: {
         command: {
@@ -197,21 +207,15 @@ function registerBuiltinCommands(
       async run(ctx) {
         const path = ctx.args.command as string[];
         if (path.length > 0 && !ctx.model.tree.findNode(path)) {
-          let parentPath: readonly string[] = [];
-          for (let i = 1; i < path.length; i++) {
-            const matched = ctx.model.tree.findNode(path.slice(0, i));
-            if (!matched) {
-              break;
-            }
-            parentPath = matched.fullPath;
-          }
-
-          throw new UnknownCommandError(path.join(" "), parentPath);
+          throw new UnknownCommandError(
+            path.join(" "),
+            tree.findDeepestParentPath(path),
+          );
         }
         await ctx.help.print(path.length > 0 ? path : undefined);
       },
     });
-    envs.set(node, EMPTY_ENV);
+    envs.set(node, builtinEnv);
   }
 }
 
@@ -231,11 +235,41 @@ export function compileCli(input: CompileCliInput): CompiledCli {
   const { meta, helpOptions, verbosity } = input;
   const globalMiddlewares = expandMiddlewares(input.use ?? []);
   const globalMwSet = new Set(globalMiddlewares);
+  const flagDependentGlobalMws = new Set<Middleware<any, any>>();
+  for (const mw of globalMiddlewares) {
+    if (
+      mw.flags ||
+      mw.check ||
+      mw.resolve ||
+      mw.use?.some((dep) => flagDependentGlobalMws.has(dep))
+    ) {
+      flagDependentGlobalMws.add(mw);
+    }
+  }
+
+  const rootDirectErrorHandlers: ScopedErrorHandler[] = input.onError
+    ? [{ handler: input.onError }]
+    : [];
   const rootEnv: ScopeEnv = {
     middlewares: globalMiddlewares,
+    localMiddlewares: new Set(),
     directFlagInputs: input.flags ? [input.flags] : [],
     directChecks: input.check ? [input.check] : [],
-    directErrorHandlers: input.onError ? [input.onError] : [],
+    errorHandlers: [
+      ...rootDirectErrorHandlers,
+      ...globalMiddlewares.flatMap((m) =>
+        m.onError ? [{ handler: m.onError, middleware: m }] : [],
+      ),
+    ],
+    inheritGlobalFlags: true,
+  };
+  const builtinEnv: ScopeEnv = {
+    middlewares: [],
+    localMiddlewares: new Set(),
+    directFlagInputs: [],
+    directChecks: [],
+    errorHandlers: rootDirectErrorHandlers,
+    inheritGlobalFlags: false,
   };
 
   const globalFlagInputs: FlagsInput[] = [
@@ -256,6 +290,7 @@ export function compileCli(input: CompileCliInput): CompiledCli {
   const pendingDefaults: {
     readonly parent: CommandNode;
     readonly target: Command;
+    readonly childNode?: CommandNode;
   }[] = [];
 
   if (input.rootCommand) {
@@ -268,21 +303,38 @@ export function compileCli(input: CompileCliInput): CompiledCli {
     prefix: readonly string[],
     parentEnv: ScopeEnv,
   ): CommandNode {
+    const prevMwSet = new Set(parentEnv.middlewares);
+    const cmdExpanded =
+      cmd.use && cmd.use.length > 0 ? expandMiddlewares(cmd.use) : [];
     const middlewares =
-      cmd.use && cmd.use.length > 0
-        ? expandMiddlewares([...parentEnv.middlewares, ...cmd.use])
+      cmdExpanded.length > 0
+        ? expandMiddlewares([...parentEnv.middlewares, ...cmdExpanded])
         : parentEnv.middlewares;
+    const addedMws = middlewares.filter((m) => !prevMwSet.has(m));
+    const localMiddlewares =
+      cmdExpanded.length > 0
+        ? new Set([...parentEnv.localMiddlewares, ...cmdExpanded])
+        : parentEnv.localMiddlewares;
+    const inheritGlobalFlags =
+      cmd.inheritGlobalFlags ?? parentEnv.inheritGlobalFlags;
+
     const env: ScopeEnv = {
       middlewares,
+      localMiddlewares,
       directFlagInputs: cmd.flags
         ? [...parentEnv.directFlagInputs, cmd.flags]
         : parentEnv.directFlagInputs,
       directChecks: cmd.check
         ? [...parentEnv.directChecks, cmd.check]
         : parentEnv.directChecks,
-      directErrorHandlers: cmd.onError
-        ? [...parentEnv.directErrorHandlers, cmd.onError]
-        : parentEnv.directErrorHandlers,
+      errorHandlers: [
+        ...parentEnv.errorHandlers,
+        ...addedMws.flatMap((m) =>
+          m.onError ? [{ handler: m.onError, middleware: m }] : [],
+        ),
+        ...(cmd.onError ? [{ handler: cmd.onError }] : []),
+      ],
+      inheritGlobalFlags,
     };
 
     const cmdSegments = cmd.name ? cmd.name.split(/\s+/) : [];
@@ -321,6 +373,7 @@ export function compileCli(input: CompileCliInput): CompiledCli {
       pendingDefaults.push({
         parent: node,
         target: resolvedDefaultNode?.command ?? cmd.default,
+        childNode: resolvedDefaultNode,
       });
     }
 
@@ -337,32 +390,59 @@ export function compileCli(input: CompileCliInput): CompiledCli {
     rootCommands.push(input.defaultCommand);
   }
 
+  let rootDefaultNode: CommandNode | undefined;
   for (const cmd of rootCommands) {
-    registerSubtree(cmd, [], rootEnv);
+    const childNode = registerSubtree(cmd, [], rootEnv);
+    if (cmd[COMMAND_ID] === input.defaultCommand?.[COMMAND_ID]) {
+      rootDefaultNode = childNode;
+    }
   }
 
   if (input.defaultCommand) {
-    pendingDefaults.push({ parent: tree.root, target: input.defaultCommand });
+    pendingDefaults.push({
+      parent: tree.root,
+      target: rootDefaultNode?.command ?? input.defaultCommand,
+      childNode: rootDefaultNode,
+    });
   }
 
-  registerBuiltinCommands(tree, meta, helpOptions, envs);
+  registerBuiltinCommands(tree, meta, helpOptions, envs, builtinEnv);
 
   const enableVersion = Boolean(meta.version);
   const enableHelp = helpOptions !== false;
   const runtimes = new Map<CommandNode, CompiledNodeRuntime>();
-  const nodeByCommandId = new Map<symbol, CommandNode>();
+  const parserSpecsByNode =
+    pendingDefaults.length > 0
+      ? new Map<CommandNode, readonly ArgvFlagSpec[]>()
+      : undefined;
 
   for (const node of tree.walkNodes()) {
     const cmd = node.command;
-    if (cmd) {
-      nodeByCommandId.set(cmd[COMMAND_ID], node);
-    }
     const isBuiltinCommand = Boolean(cmd?.builtin);
     const env = envs.get(node) ?? rootEnv;
+    const inheritGlobalFlags = isBuiltinCommand
+      ? false
+      : env.inheritGlobalFlags;
+
+    const effectiveMiddlewares = isBuiltinCommand
+      ? []
+      : inheritGlobalFlags
+        ? env.middlewares
+        : env.middlewares.filter(
+            (m) =>
+              !globalMwSet.has(m) ||
+              env.localMiddlewares.has(m) ||
+              !flagDependentGlobalMws.has(m),
+          );
+    const effectiveMwSet = new Set(effectiveMiddlewares);
 
     const scopedMiddlewares = isBuiltinCommand
       ? []
-      : env.middlewares.filter((m) => !globalMwSet.has(m));
+      : inheritGlobalFlags
+        ? effectiveMiddlewares.filter((m) => !globalMwSet.has(m))
+        : effectiveMiddlewares.filter(
+            (m) => !globalMwSet.has(m) || env.localMiddlewares.has(m),
+          );
     const scopedDirectFlags = isBuiltinCommand
       ? []
       : env.directFlagInputs.slice(rootEnv.directFlagInputs.length);
@@ -376,8 +456,12 @@ export function compileCli(input: CompileCliInput): CompiledCli {
     let compiledFlagSet = globalFlagSet;
     let localFlags: readonly FlagDescriptor[] = [];
 
-    if (isBuiltinCommand) {
-      compiledFlagSet = compileFlagsInputs([]);
+    if (!inheritGlobalFlags) {
+      compiledFlagSet = compileFlagsInputs(localFlagInputs);
+      for (const g of compiledFlagSet.groups) {
+        appendUniqueGroup(flagGroups, seenFlagGroups, g.key, g.title);
+      }
+      localFlags = compiledFlagSet.flags.entries;
     } else if (localFlagInputs.length > 0) {
       const localOnlySet = compileFlagsInputs(localFlagInputs);
       for (const g of localOnlySet.groups) {
@@ -404,9 +488,12 @@ export function compileCli(input: CompileCliInput): CompiledCli {
 
     const args = cmd ? compileArgs(cmd.argTokens, cmd.args) : undefined;
 
+    const directChecks = inheritGlobalFlags
+      ? env.directChecks
+      : env.directChecks.slice(rootEnv.directChecks.length);
     const checks = collectChecks([
-      ...env.middlewares.map((m) => m.check),
-      ...env.directChecks,
+      ...effectiveMiddlewares.map((m) => m.check),
+      ...directChecks,
     ]);
 
     tree.attachCompiled(node, {
@@ -414,31 +501,30 @@ export function compileCli(input: CompileCliInput): CompiledCli {
       localFlags,
       builtinFlags: builtins.descriptors,
       constraints: compiledFlagSet.constraints,
+      inheritGlobalFlags,
     });
 
-    const mwErrorHandlers = env.middlewares
-      .map((m) => m.onError)
-      .filter((fn): fn is ErrorHandler<any, any> => Boolean(fn));
-    const errorHandlers = isBuiltinCommand
-      ? []
-      : [
-          ...rootEnv.directErrorHandlers,
-          ...mwErrorHandlers,
-          ...env.directErrorHandlers.slice(rootEnv.directErrorHandlers.length),
-        ];
+    const errorHandlers = env.errorHandlers
+      .filter(
+        (entry) => !entry.middleware || effectiveMwSet.has(entry.middleware),
+      )
+      .map((entry) => entry.handler);
+
+    const parserSpecs = [...userFlags.specs, ...builtins.specs];
+    parserSpecsByNode?.set(node, parserSpecs);
 
     runtimes.set(node, {
       userFlags,
       knownFlagNames: [...userFlags.knownNames, ...builtins.names],
-      parser: createArgvParser([...userFlags.specs, ...builtins.specs], {
+      parser: createArgvParser(parserSpecs, {
         stopParsing: cmd?.stopParsing,
+        scanIgnore: builtins.hasVersion ? ["version"] : undefined,
       }),
       args,
       constraints: compiledFlagSet.constraints,
       checks,
-      middlewares: env.middlewares,
+      middlewares: effectiveMiddlewares,
       errorHandlers,
-      defaultAcceptsArgs: false,
       hasBuiltinHelp: builtins.hasHelp,
       hasBuiltinVersion: builtins.hasVersion,
       hasBuiltinQuiet: builtins.hasQuiet,
@@ -446,7 +532,7 @@ export function compileCli(input: CompileCliInput): CompiledCli {
     });
   }
 
-  for (const { parent, target } of pendingDefaults) {
+  for (const { parent, target, childNode } of pendingDefaults) {
     const parentLabel =
       parent.fullPath.length > 0
         ? `command "${parent.fullPath.join(" ")}"`
@@ -466,16 +552,45 @@ export function compileCli(input: CompileCliInput): CompiledCli {
         `cannot set default command "${target.name}" when ${parentLabel} already has a run handler.`,
       );
     }
-    const childNode = nodeByCommandId.get(target[COMMAND_ID]);
     if (childNode?.parent !== parent) {
       throw new InvalidSchemaError(
         `default command "${target.name}" must be a direct subcommand of ${parentLabel}.`,
       );
     }
     tree.setDefaultChild(parent, childNode);
-    runtimes.get(parent)!.defaultAcceptsArgs =
-      childNode.args.length > 0 ||
-      childNode.command!.argTokens.includes(DOUBLE_DASH);
+
+    const parentRuntime = runtimes.get(parent)!;
+    const childRuntime = runtimes.get(childNode)!;
+    const allowsVersion =
+      parentRuntime.hasBuiltinVersion &&
+      !childRuntime.userFlags.knownNames.includes("version");
+    const allowsHelp =
+      parentRuntime.hasBuiltinHelp && childRuntime.hasBuiltinHelp;
+    const dispatchParser = allowsVersion
+      ? createArgvParser(
+          [
+            ...parserSpecsByNode!.get(childNode)!,
+            {
+              key: "version",
+              kind: "boolean",
+              short: childRuntime.userFlags.specs.some((s) => s.short === "V")
+                ? undefined
+                : "V",
+              negatable: false,
+            },
+          ],
+          { stopParsing: childNode.command!.stopParsing },
+        )
+      : childRuntime.parser;
+
+    parentRuntime.defaultDispatch = {
+      parser: dispatchParser,
+      allowsVersion,
+      allowsHelp,
+      acceptsArgs:
+        childNode.args.length > 0 ||
+        childNode.command!.argTokens.includes(DOUBLE_DASH),
+    };
   }
 
   return {

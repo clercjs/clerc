@@ -233,17 +233,37 @@ const SHELL_HARNESSES: readonly ShellHarness[] = [
       execFileSync("bash", ["-n", scriptFile]);
     },
     complete(scriptFile, workDir, tokens) {
-      const quoted = tokens.map(shQuote).join(" ");
+      // Simulate real interactive Bash readline COMP_WORDBREAKS splitting on '=' and ':'
+      const compWords: string[] = [];
+      for (const tok of tokens) {
+        if (tok === "") {
+          compWords.push("");
+
+          continue;
+        }
+        const parts = tok.split(/([=:])/).filter((p) => p.length > 0);
+        compWords.push(...parts);
+      }
+      const line = tokensToLine(tokens);
+      const quoted = compWords.map(shQuote).join(" ");
       const out = execFileSync(
         "bash",
         [
           "-c",
-          `source ${shQuote(scriptFile)}; COMP_WORDS=(${quoted}); COMP_CWORD=${tokens.length - 1}; __mycli_complete; printf '%s\\n' "\${COMPREPLY[@]}"`,
+          `source ${shQuote(scriptFile)}; COMP_LINE=${shQuote(line)}; COMP_POINT=${line.length}; COMP_WORDS=(${quoted}); COMP_CWORD=${compWords.length - 1}; __mycli_complete; printf '%s\\n' "\${COMPREPLY[@]}"`,
         ],
         { encoding: "utf8", cwd: workDir },
       );
 
-      return out.split(/\r?\n/).filter(Boolean).sort();
+      const lastToken = tokens.at(-1) ?? "";
+      const wbMatch = /^(.*[=:])/.exec(lastToken);
+      const wbPrefix = wbMatch ? wbMatch[1] : "";
+
+      return out
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((item) => `${wbPrefix}${item}`)
+        .sort();
     },
     fileCases: [
       {
@@ -312,6 +332,9 @@ const SHELL_HARNESSES: readonly ShellHarness[] = [
         '    printf \'%s%s\\n\' "$_prefix" "${_item%%:*}"',
         "  done",
         "}",
+        "_files() {",
+        "  printf '__ZSH_FILES__:%s\\n' \"$*\"",
+        "}",
         "_arguments() {",
         "  printf '__ZSH_ARGS__:%s\\n' \"$*\"",
         "}",
@@ -331,31 +354,31 @@ const SHELL_HARNESSES: readonly ShellHarness[] = [
     fileCases: [
       {
         tokens: ["mycli", "deploy", "--config", ""],
-        expected: ["_files", "*.ts", "*.json"],
+        expected: ["__ZSH_FILES__:", "-g *.(ts|json)"],
         normalize: (out) =>
-          ["_files", "*.ts", "*.json"].filter((part) =>
+          ["__ZSH_FILES__:", "-g *.(ts|json)"].filter((part) =>
             out.join("\n").includes(part),
           ),
       },
       {
         tokens: ["mycli", "deploy", "--config=sub/"],
-        expected: ["_files", "-P --config="],
+        expected: ["__ZSH_FILES__:", "-P --config="],
         normalize: (out) =>
-          ["_files", "-P --config="].filter((part) =>
+          ["__ZSH_FILES__:", "-P --config="].filter((part) =>
             out.join("\n").includes(part),
           ),
       },
       {
         tokens: ["mycli", "deploy", "--out-dir", ""],
-        expected: ["_files -/"],
+        expected: ["__ZSH_FILES__:-/"],
         normalize: (out) =>
-          ["_files -/"].filter((part) => out.join("\n").includes(part)),
+          ["__ZSH_FILES__:-/"].filter((part) => out.join("\n").includes(part)),
       },
       {
         tokens: ["mycli", "deploy", "--out-dir="],
-        expected: ["_files -/", "-P --out-dir="],
+        expected: ["__ZSH_FILES__:-/", "-P --out-dir="],
         normalize: (out) =>
-          ["_files -/", "-P --out-dir="].filter((part) =>
+          ["__ZSH_FILES__:-/", "-P --out-dir="].filter((part) =>
             out.join("\n").includes(part),
           ),
       },
@@ -433,6 +456,7 @@ const STATIC_PARITY_CASES: readonly (readonly string[])[] = [
   ["mycli", "deploy", "--no-"],
   ["mycli", "deploy", "--", ""],
   ["mycli", "help", "db", ""],
+  ["mycli", "help", "--", "db", ""],
   ["mycli", "exec", "git", "--"],
 ];
 

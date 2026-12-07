@@ -1,7 +1,7 @@
 import { createMemoryTerminal, createTestCli } from "@clerc/test-utils";
 import { describe, expect, it } from "vitest";
 
-import { Types, cli, command, group } from "../src";
+import { Types, cli, command, exclusive, group } from "../src";
 
 describe("built-in v2 editorial help", () => {
   it("renders clean header, unified section headings, and aligned columns", async () => {
@@ -459,6 +459,55 @@ describe("built-in v2 editorial help", () => {
         -q, --quiet     Suppress non-error output
         -v, --verbose   Enable verbose debug logging
         -h, --help      Show help"
+    `);
+  });
+
+  it("renders BigInt defaults safely, excludes hidden flags from constraint tags, and indents multi-line notes and example descriptions", async () => {
+    const term = createMemoryTerminal({ columns: 80 });
+    const app = cli({
+      name: "acme",
+      version: "1.0.0",
+      verbosity: false,
+      commands: [
+        command("run", {
+          flags: [
+            { limit: { type: (s: string) => BigInt(s), default: 10n } },
+            exclusive(
+              { json: Boolean },
+              { secret: { type: Boolean, hidden: true } },
+            ),
+          ],
+          examples: [["$ acme run --json", "Line one\nLine two"]],
+          notes: ["First note line\nSecond note line"],
+          run() {},
+        }),
+      ],
+    });
+
+    const res = await app.run(["run", "--help"], { terminal: term });
+
+    expect(res.ok).toBeTruthy();
+    expect(term.stdoutText()).toMatchInlineSnapshot(`
+      "acme run v1.0.0
+
+      USAGE
+        acme run [options]
+
+      OPTIONS
+            --limit <type>   [default: 10]
+            --json
+
+      GLOBAL OPTIONS
+        -h, --help           Show help
+
+      EXAMPLES
+        # Line one
+        # Line two
+        $ acme run --json
+
+      NOTES
+        First note line
+        Second note line"
     `);
   });
 });

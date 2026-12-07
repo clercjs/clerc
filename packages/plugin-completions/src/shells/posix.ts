@@ -40,11 +40,12 @@ export function emitPosixCore(
   spec: StaticCompletionSpec,
   dialect: "bash" | "zsh",
 ): string[] {
-  const { fn, hasDynamic, nodes } = spec;
+  const { fn, nodes } = spec;
   const p = `__${fn}`;
   const isZsh = dialect === "zsh";
   const nodesWithConflicts = nodes.filter((n) => n.conflictGroups.length > 0);
   const stopNodes = nodes.filter((n) => n.stopParsing !== "none");
+  const hasDynamicStop = stopNodes.some((n) => n.stopParsing === "dynamic");
   const helpNode = nodes.find((n) => n.isBuiltinHelp);
   const disabledNodes = nodes.filter((n) => n.positionalsDisabled);
 
@@ -77,8 +78,43 @@ export function emitPosixCore(
       ? `\n    case "$_node" in\n${stopNodes.map((node) => `        ${node.id}) _stop=${shQuote(node.stopParsing)} ;;`).join("\n")}\n    esac`
       : "";
 
-  const dynamicStopGuard = hasDynamic
-    ? `\n    if [[ "$_stop" == "dynamic" ]] && (( ${arrLen("_rem")} > 0 )); then\n        _use_dynamic=1\n    fi`
+  const inlineCheck = (indent: string): string =>
+    [
+      `${indent}local _lhs="\${cur%%=*}" _rhs="\${cur#*=}" _inline_hit=""`,
+      `${indent}if [[ "$_lhs" == --* ]]; then`,
+      `${indent}    if ${p}_flag_long "$_node" "${strFrom2("_lhs")}" && (( _fl_inline == 1 )); then`,
+      `${indent}        _inline_hit="$_fl_name"`,
+      `${indent}    fi`,
+      `${indent}elif (( \${#_lhs} >= 2 )) && ${p}_is_short_start "$_node" "${strAt1("_lhs")}"; then`,
+      `${indent}    local _llen=\${#_lhs}`,
+      `${indent}    for (( _j=${j0}; _j ${cmp} _llen; _j++ )); do`,
+      `${indent}        if ! ${p}_flag_short "$_node" "${strAt("_lhs", "_j")}"; then`,
+      `${indent}            break`,
+      `${indent}        fi`,
+      `${indent}        if (( _fl_inline == 1 )); then`,
+      `${indent}            if (( ${isLast("_j", "_llen")} )); then _inline_hit="$_fl_name"; fi`,
+      `${indent}            break`,
+      `${indent}        fi`,
+      `${indent}    done`,
+      `${indent}fi`,
+    ].join("\n");
+
+  const dynamicStopGuard = hasDynamicStop
+    ? `\n    if [[ "$_stop" == "dynamic" ]] && (( ${arrLen("_rem")} > 0 )); then
+        _use_dynamic=1
+        local _has_dd=0 _rt
+        for _rt in "\${_rem[@]}"; do
+            if [[ "$_rt" == "--" ]]; then _has_dd=1; break; fi
+        done
+        if (( _has_dd == 0 )) && [[ "$cur" == -*=* ]]; then
+${inlineCheck("            ")}
+            if [[ -n "$_inline_hit" ]]; then
+                _is_inline=1
+                _inline_prefix="\${_lhs}="
+                _inline_rhs="$_rhs"
+            fi
+        fi
+    fi`
     : "";
 
   const ddSlice = isZsh
@@ -91,7 +127,7 @@ export function emitPosixCore(
   const helpBlock = helpNode
     ? `\n        if (( _handled == 0 && _node == ${helpNode.id} )); then
             local _hnode=0 _w _hmiss=0
-            for _w in "\${_words[@]}"; do
+            for _w in "\${_words[@]}" "\${_dd_words[@]}"; do
                 if ! ${p}_transition "$_hnode" "$_w"; then _hmiss=1; break; fi
                 _hnode=$_next_node
             done
@@ -179,7 +215,7 @@ export function emitPosixCore(
     fi
 
     local _stop=none${stopCase}
-    local _use_dynamic=0
+    local _use_dynamic=0 _is_inline=0 _inline_prefix="" _inline_rhs=""
     directive=${ShellCompDirective.NoFileComp}
     local -a _result_items=() _emit_list=() _val_items=() _sub_items=() _out_items=()
     local _val_kind=none _val_delim="" _val_dir=${ShellCompDirective.NoFileComp}${dynamicStopGuard}
@@ -278,21 +314,11 @@ ${ddSlice}
         fi
         if (( _handled == 0 && _after_dd == 0 && _stopped == 0 )); then
             if [[ "$cur" == -*=* ]]; then
-                local _lhs="\${cur%%=*}" _rhs="\${cur#*=}" _inline_hit=""
-                if [[ "$_lhs" == --* ]]; then
-                    if ${p}_flag_long "$_node" "${strFrom2("_lhs")}" && (( _fl_inline == 1 )); then
-                        _inline_hit="$_fl_name"
-                    fi
-                elif (( \${#_lhs} >= 2 )); then
-                    local _llen=\${#_lhs}
-                    for (( _j=${j0}; _j ${cmp} _llen; _j++ )); do
-                        if ${p}_flag_short "$_node" "${strAt("_lhs", "_j")}" && (( _fl_inline == 1 )); then
-                            if (( ${isLast("_j", "_llen")} )); then _inline_hit="$_fl_name"; fi
-                            break
-                        fi
-                    done
-                fi
+${inlineCheck("                ")}
                 if [[ -n "$_inline_hit" ]]; then
+                    _is_inline=1
+                    _inline_prefix="\${_lhs}="
+                    _inline_rhs="$_rhs"
                     ${p}_flag_val "$_node" "$_inline_hit"
                     ${p}_apply_flag_val "$_rhs"
                     _handled=1
@@ -322,12 +348,13 @@ ${ddSlice}
                     directive=${ShellCompDirective.NoFileComp}
                 else
                     directive=$_val_dir
-                    local _skip=0
                     if (( (directive & (${ShellCompDirective.FilterFileExt} | ${ShellCompDirective.FilterDirs})) != 0 )); then
-                        _skip=1
+                        _emit_list=("\${_val_items[@]}")
+                        ${p}_filter_items "" "$cur" 1
+                    else
+                        _emit_list=("\${_sub_items[@]}" "\${_val_items[@]}")
+                        ${p}_filter_items "" "$cur" 0
                     fi
-                    _emit_list=("\${_sub_items[@]}" "\${_val_items[@]}")
-                    ${p}_filter_items "" "$cur" "$_skip"
                 fi
             fi
         fi
@@ -627,9 +654,10 @@ ${p}_apply_flag_val() {
         return
     fi
     directive=$_val_dir
-    local _skip=0
     if (( (directive & (${ShellCompDirective.FilterFileExt} | ${ShellCompDirective.FilterDirs})) != 0 )); then
-        _skip=1
+        _emit_list=("\${_val_items[@]}")
+        ${p}_filter_items "" "$_vcur" 1
+        return
     fi
     if [[ -n "$_val_delim" && "$_vcur" == *"$_val_delim"* ]]; then
         local _icur="\${_vcur##*"$_val_delim"}"
@@ -643,10 +671,10 @@ ${p}_apply_flag_val() {
             [[ "$_picked" == *"$_val_delim$_v$_val_delim"* ]] && continue
             _emit_list+=("$_item")
         done
-        ${p}_filter_items "$_head" "$_icur" "$_skip"
+        ${p}_filter_items "$_head" "$_icur" 0
     else
         _emit_list=("\${_val_items[@]}")
-        ${p}_filter_items "" "$_vcur" "$_skip"
+        ${p}_filter_items "" "$_vcur" 0
     fi
 }
 `);

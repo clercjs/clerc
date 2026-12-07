@@ -1,10 +1,10 @@
-import { LOG_GUTTER, formatLogLabel } from "@clerc/logger";
 import type { Theme } from "@clerc/theme";
+import { LOG_GUTTER, formatLogLabel } from "@clerc/ui";
 
 import { formatCommandUsage } from "./help/document";
 import { findClosest } from "./suggest";
 import type { CliModel } from "./types";
-import { formatFlagName, joinList } from "./utils";
+import { formatFlagName, joinList, safeStringify } from "./utils";
 
 export type BuiltinErrorCode =
   | "ERR_UNKNOWN_COMMAND"
@@ -54,7 +54,7 @@ export class ClercError extends Error {
 
   constructor(message: string, options: ClercErrorOptions = {}) {
     super(message, { cause: options.cause });
-    this.name = new.target.name;
+    this.name = new.target === ClercError ? "ClercError" : new.target.name;
     this.code = options.code ?? "ERR_CLI";
     this.exitCode =
       options.exitCode ?? (BUILTIN_USAGE_EXIT_CODES.has(this.code) ? 2 : 1);
@@ -92,6 +92,7 @@ export class UnknownCommandError extends ClercError {
     super(message, {
       code: "ERR_UNKNOWN_COMMAND",
     });
+    this.name = "UnknownCommandError";
     this.commandName = commandName;
     this.parentPath = parentPath;
   }
@@ -102,6 +103,7 @@ export class NoCommandError extends ClercError {
     super(message, {
       code: "ERR_NO_COMMAND",
     });
+    this.name = "NoCommandError";
   }
 }
 
@@ -118,6 +120,7 @@ export class MissingRequiredFlagError extends ClercError {
         hints,
       },
     );
+    this.name = "MissingRequiredFlagError";
     this.flags = flags;
   }
 }
@@ -137,6 +140,7 @@ export class MissingFlagValueError extends ClercError {
         hints,
       },
     );
+    this.name = "MissingFlagValueError";
     this.flags = flags;
   }
 }
@@ -150,6 +154,7 @@ export class UnexpectedArgumentError extends ClercError {
     super(`unexpected argument${plural}: ${joinList(formatted)}`, {
       code: "ERR_UNEXPECTED_ARGUMENT",
     });
+    this.name = "UnexpectedArgumentError";
     this.args = args;
   }
 }
@@ -166,6 +171,7 @@ export class MissingRequiredArgumentError extends ClercError {
         hints,
       },
     );
+    this.name = "MissingRequiredArgumentError";
     this.argument = argument;
     this.isVariadic = isVariadic;
   }
@@ -175,12 +181,15 @@ export class UnknownFlagError extends ClercError {
   public readonly flags: readonly string[];
 
   constructor(flags: readonly string[], hints?: readonly string[]) {
-    const formatted = flags.map((f) => `'${formatFlagName(f)}'`);
+    const formatted = flags.map((f) =>
+      f.startsWith("-") ? `'${f}'` : `'${formatFlagName(f)}'`,
+    );
     const plural = flags.length > 1 ? "s" : "";
     super(`unexpected option${plural}: ${joinList(formatted)}`, {
       code: "ERR_UNKNOWN_FLAG",
       hints,
     });
+    this.name = "UnknownFlagError";
     this.flags = flags;
   }
 }
@@ -197,13 +206,14 @@ export class ValidationError extends ClercError {
     cause?: unknown,
   ) {
     const formattedValue =
-      typeof value === "string" ? `'${value}'` : JSON.stringify(value);
+      typeof value === "string" ? `'${value}'` : safeStringify(value);
     const detail = issues.map((i) => i.message).join("\n");
     super(`invalid value ${formattedValue} for '${target}'`, {
       code: "ERR_VALIDATION",
       detail,
       cause,
     });
+    this.name = "ValidationError";
     this.target = target;
     this.value = value;
     this.issues = issues;
@@ -225,6 +235,7 @@ export class ConstraintError extends ClercError {
       hints: options?.hints,
       cause: options?.cause,
     });
+    this.name = "ConstraintError";
   }
 }
 
@@ -234,6 +245,7 @@ export class InvalidSchemaError extends ClercError {
       code: "ERR_INVALID_SCHEMA",
       exitCode: 1,
     });
+    this.name = "InvalidSchemaError";
   }
 }
 

@@ -21,6 +21,7 @@ export interface CommandNode {
   readonly localFlags: readonly FlagDescriptor[];
   readonly builtinFlags: readonly FlagDescriptor[];
   readonly constraints: readonly FlagConstraint[];
+  readonly inheritGlobalFlags: boolean;
 }
 
 export interface CommandTree {
@@ -45,9 +46,9 @@ export function getCommandFlags(
   const localNames = new Set(node.localFlags.map((f) => f.name));
 
   return [
-    ...(node.command?.builtin
-      ? []
-      : model.globalFlags.filter((f) => !localNames.has(f.name))),
+    ...(node.inheritGlobalFlags
+      ? model.globalFlags.filter((f) => !localNames.has(f.name))
+      : []),
     ...node.localFlags,
     ...(options.includeBuiltins ? node.builtinFlags : []),
   ];
@@ -100,10 +101,21 @@ const createNode = (
   localFlags: [],
   builtinFlags: [],
   constraints: [],
+  inheritGlobalFlags: true,
 });
 
-const isVisibleNode = (node: CommandNode): boolean =>
-  !node.command?.hidden && (Boolean(node.command) || node.children.size > 0);
+function isVisibleNode(node: CommandNode): boolean {
+  if (node.command) {
+    return !node.command.hidden;
+  }
+  for (const child of node.children.values()) {
+    if (isVisibleNode(child)) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export class CommandTreeBuilder implements CommandTree {
   readonly #root: MutableCommandNode = createNode("", []);
@@ -165,7 +177,7 @@ export class CommandTreeBuilder implements CommandTree {
         const leaf = parts.at(-1)!;
         const host =
           parts.length > 1
-            ? this.#ensurePath(parts.slice(0, -1), false)
+            ? this.#ensurePath(parts.slice(0, -1), true)
             : defaultHost;
 
         if (host.children.has(leaf) || host.aliasIndex.has(leaf)) {
@@ -187,7 +199,11 @@ export class CommandTreeBuilder implements CommandTree {
     node: CommandNode,
     compiled: Pick<
       CommandNode,
-      "args" | "localFlags" | "builtinFlags" | "constraints"
+      | "args"
+      | "localFlags"
+      | "builtinFlags"
+      | "constraints"
+      | "inheritGlobalFlags"
     >,
   ): void {
     Object.assign(node as MutableCommandNode, compiled);
@@ -204,6 +220,19 @@ export class CommandTreeBuilder implements CommandTree {
     }
 
     return current;
+  }
+
+  public findDeepestParentPath(path: readonly string[]): readonly string[] {
+    let parentPath: readonly string[] = [];
+    for (let i = 1; i < path.length; i++) {
+      const matched = this.findNode(path.slice(0, i));
+      if (!matched) {
+        break;
+      }
+      parentPath = matched.fullPath;
+    }
+
+    return parentPath;
   }
 
   public listChildren(node: CommandNode = this.#root): readonly CommandNode[] {

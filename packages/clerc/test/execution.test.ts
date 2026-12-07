@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ClercError,
   ConstraintError,
+  IMPLICIT_FLAG_VALUE,
   InvalidSchemaError,
   MissingFlagValueError,
   MissingRequiredArgumentError,
@@ -14,9 +15,12 @@ import {
   UnknownCommandError,
   UnknownFlagError,
   ValidationError,
+  cli,
   command,
   exclusive,
+  getCommandFlags,
   middleware,
+  oneOf,
   together,
 } from "../src";
 
@@ -999,5 +1003,621 @@ describe("Clerc execution pipeline", () => {
 
     expect(ttyTerm.isInputTTY).toBeTruthy();
     await expect(ttyTerm.readStdin()).resolves.toBe("");
+  });
+
+  it("runs middleware.resolve() in priority order (CLI > env > resolve hooks > default) with schema validation", async () => {
+    const trace: string[] = [];
+    let captured: any;
+    let resolveCalled = 0;
+
+    const configLayer = middleware({
+      flags: { config: { type: String, short: "c" } },
+      async resolve(ctx) {
+        resolveCalled += 1;
+        trace.push(`config:${ctx.flags.config ?? "default"}`);
+
+        if (ctx.flags.config === "broken.json") {
+          return { flags: { port: 99_999 } };
+        }
+        if (ctx.flags.config === "cancel") {
+          ctx.exit(130);
+        }
+
+        // Validate candidate values via ctx.validateFlag / ctx.validateArg
+        const badPort = await ctx.validateFlag("port", 99_999);
+        const goodPort = await ctx.validateFlag("port", 8080);
+        const badEnv = await ctx.validateArg("env", "dev");
+        const goodEnv = await ctx.validateArg("env", "prod");
+
+        expect(badPort).toMatchObject({
+          ok: false,
+          message: "expected an integer between 1 and 65535",
+        });
+
+        expect(goodPort).toEqual({ ok: true, value: 8080 });
+        expect(badEnv.ok).toBeFalsy();
+        expect(goodEnv).toEqual({ ok: true, value: "prod" });
+
+        return {
+          flags: {
+            port: 8080,
+            cache: false,
+            tags: ["a", "b"],
+            unknownKey: "ignored",
+          },
+          args: {
+            env: "staging",
+            unknownArg: "ignored",
+          },
+        };
+      },
+    });
+
+    const fallbackLayer = middleware({
+      resolve(ctx) {
+        trace.push(
+          `fallback:missingFlags=${ctx.missing.flags.map((f) => f.name).join(",")}:missingArgs=${ctx.missing.args.map((a) => a.name).join(",")}`,
+        );
+
+        return {
+          flags: {
+            port: 9000, // lower priority than configLayer
+            token: "prompted-token",
+          },
+          args: {
+            env: "prod", // lower priority than configLayer
+          },
+        };
+      },
+    });
+
+    const app = createTestBaseCli({
+      help: true,
+      use: [configLayer, fallbackLayer],
+      commands: [
+        command("deploy <env>", {
+          args: {
+            env: Types.Enum("staging", "prod"),
+          },
+          flags: {
+            token: { type: String, required: true, env: "DEPLOY_TOKEN" },
+            port: {
+              type: Types.Integer({ min: 1, max: 65_535 }),
+              default: 3000,
+              env: "PORT",
+            },
+            cache: { type: Boolean, default: true },
+            tags: { type: String, multiple: true, unique: true },
+          },
+          run(ctx) {
+            captured = { args: ctx.args, flags: ctx.flags };
+          },
+        }),
+      ],
+    });
+
+    // --help and unknown flags never trigger resolve()
+    const helpTerm = createMemoryTerminal();
+    await app.run(["deploy", "--help"], { terminal: helpTerm });
+    await app.run(["deploy", "--nope"], { terminal: helpTerm });
+
+    expect(resolveCalled).toBe(0);
+
+    // Config fills env/port/cache/tags; fallback only sees token missing and cannot override config
+    const term1 = createMemoryTerminal();
+    const res1 = await app.run(["deploy"], { terminal: term1 });
+
+    expect(res1.ok).toBeTruthy();
+    expect(trace).toEqual([
+      "config:default",
+      "fallback:missingFlags=token:missingArgs=",
+    ]);
+    expect(captured).toEqual({
+      args: { env: "staging" },
+      flags: {
+        config: undefined,
+        token: "prompted-token",
+        port: 8080,
+        cache: false,
+        tags: ["a", "b"],
+      },
+    });
+
+    // CLI & env override resolve hooks
+    trace.length = 0;
+    const term2 = createMemoryTerminal({ env: { DEPLOY_TOKEN: "env-tok" } });
+    const res2 = await app.run(
+      ["deploy", "prod", "--port", "4000", "--cache"],
+      { terminal: term2 },
+    );
+
+    expect(res2.ok).toBeTruthy();
+    expect(trace).toEqual([
+      "config:default",
+      "fallback:missingFlags=:missingArgs=",
+    ]);
+    expect(captured).toEqual({
+      args: { env: "prod" },
+      flags: {
+        config: undefined,
+        token: "env-tok",
+        port: 4000,
+        cache: true,
+        tags: ["a", "b"],
+      },
+    });
+
+    // Invalid native value returned by resolve() fails with ValidationError
+    await expect(
+      app.run(["deploy", "-c", "broken.json"], {
+        terminal: term1,
+        throwOnError: true,
+      }),
+    ).rejects.toThrow(ValidationError);
+
+    // ctx.exit(130) inside resolve() exits cleanly with code 130
+    const cancelRes = await app.run(["deploy", "-c", "cancel"], {
+      terminal: term1,
+    });
+
+    expect(cancelRes).toEqual({ ok: false, exitCode: 130 });
+  });
+
+  it("validates builtin = values, rejects invalid short clusters, supports inheritGlobalFlags: false, preserves LIFO onError, and inherits ctx.run options", async () => {
+    const term = createMemoryTerminal();
+    let seenLogLevel = "";
+    const app = cli({
+      name: "acme",
+      version: "1.0.0",
+      commands: [
+        command("ok", {
+          flags: {
+            host: String,
+            bool: { type: Boolean, short: "b" },
+            foo: { type: Boolean, short: "f" },
+            all: { type: Boolean, short: "a" },
+          },
+          run(ctx) {
+            seenLogLevel = ctx.log.level;
+          },
+        }),
+      ],
+    });
+
+    for (const argv of [
+      ["--help=abc"],
+      ["--version=bad"],
+      ["--version=bad", "ok"],
+      ["ok", "--quiet=bad"],
+      ["ok", "--verbose=bad"],
+    ]) {
+      const res = await app.run(argv, { terminal: term });
+
+      expect(res.ok).toBeFalsy();
+      expect(res.exitCode).toBe(2);
+      expect(res.error).toBeInstanceOf(ValidationError);
+    }
+
+    // --verbose=2 is a valid counter assignment and enables debug logging
+    const verboseRes = await app.run(["ok", "--verbose=2"], { terminal: term });
+
+    expect(verboseRes.ok).toBeTruthy();
+    expect(seenLogLevel).toBe("debug");
+
+    // -host does not short-circuit into help and suggests --host
+    term.clear();
+    const clusterRes = await app.run(["ok", "-host"], { terminal: term });
+
+    expect(clusterRes.ok).toBeFalsy();
+    expect(clusterRes.exitCode).toBe(2);
+    expect(clusterRes.error).toBeInstanceOf(UnknownFlagError);
+    expect(term.stderrText()).toMatchInlineSnapshot(`
+      "error unexpected option: '-host'
+
+        tip a similar option exists: '--host'
+
+            For more information, try 'acme ok --help'."
+    `);
+
+    // -b=false with strictFlags: false does not set -f or -a
+    let nonStrictFlags: Record<string, unknown> | undefined;
+    const nonStrictApp = createTestBaseCli({
+      strictFlags: false,
+      commands: [
+        command("ok", {
+          flags: {
+            bool: { type: Boolean, short: "b" },
+            foo: { type: Boolean, short: "f" },
+            all: { type: Boolean, short: "a" },
+          },
+          run(ctx) {
+            nonStrictFlags = { ...ctx.flags };
+          },
+        }),
+      ],
+    });
+    await nonStrictApp.run(["ok", "-b=false"], { terminal: term });
+
+    expect(nonStrictFlags).toEqual({ bool: false, foo: false, all: false });
+
+    // inheritGlobalFlags: false opts out of global flags, constraints, checks, and flag-bearing middlewares
+    const utilEvents: string[] = [];
+    const authMw = middleware({
+      flags: { apiKey: { type: String, required: true } },
+      setup(ctx) {
+        utilEvents.push(`auth:${ctx.flags.apiKey}`);
+      },
+    });
+    const traceMw = middleware(async (_ctx, next) => {
+      utilEvents.push("trace");
+      await next();
+    });
+    const utilCli = cli({
+      name: "acme",
+      version: "1.0.0",
+      use: [authMw, traceMw],
+      flags: [
+        { token: { type: String, required: true } },
+        oneOf({ json: Boolean }, { yaml: Boolean }),
+      ],
+      check: ({ flags }) => (flags.token ? undefined : "missing token"),
+      onError(err) {
+        utilEvents.push(`root-err:${(err as Error).message}`);
+
+        return true;
+      },
+      commands: [
+        command("util", {
+          inheritGlobalFlags: false,
+          commands: [
+            command("sub", {
+              flags: { dryRun: Boolean },
+              run(ctx) {
+                utilEvents.push(`sub:${String(ctx.flags.dryRun)}`);
+              },
+            }),
+            command("fail", {
+              run() {
+                throw new Error("util-boom");
+              },
+            }),
+          ],
+          run() {
+            utilEvents.push("util");
+          },
+        }),
+      ],
+    });
+
+    const utilRes = await utilCli.run(["util", "sub", "--dry-run"], {
+      terminal: term,
+    });
+
+    expect(utilRes.ok).toBeTruthy();
+    expect(utilEvents).toEqual(["trace", "sub:true"]);
+
+    const utilModel = utilCli.buildModel();
+    const subNode = utilModel.tree.findNode(["util", "sub"])!;
+
+    expect(getCommandFlags(utilModel, subNode).map((f) => f.name)).toEqual([
+      "dryRun",
+    ]);
+
+    utilEvents.length = 0;
+    const utilFailRes = await utilCli.run(["util", "fail"], { terminal: term });
+
+    expect(utilFailRes.ok).toBeFalsy();
+    expect(utilEvents).toEqual(["trace", "root-err:util-boom"]);
+
+    // Root onError catches builtin command errors (e.g. help nonexistent)
+    utilEvents.length = 0;
+    const helpErrRes = await utilCli.run(["help", "nonexistent"], {
+      terminal: term,
+    });
+
+    expect(helpErrRes.ok).toBeFalsy();
+    expect(utilEvents).toEqual(["root-err:unknown command 'nonexistent'"]);
+
+    // Scope-interleaved LIFO onError order: inner middleware onError runs before parent namespace onError
+    const errOrder: string[] = [];
+    const rootMw = middleware({
+      onError() {
+        errOrder.push("root-mw");
+      },
+    });
+    const dbMw = middleware({
+      onError() {
+        errOrder.push("db-mw");
+      },
+    });
+    const migrateMw = middleware({
+      onError() {
+        errOrder.push("migrate-mw");
+      },
+    });
+    const errOrderCli = createTestBaseCli({
+      use: [rootMw],
+      onError() {
+        errOrder.push("root");
+
+        return true;
+      },
+      commands: [
+        command("db", {
+          use: [dbMw],
+          onError() {
+            errOrder.push("db");
+          },
+          commands: [
+            command("migrate", {
+              use: [migrateMw],
+              onError() {
+                errOrder.push("migrate");
+              },
+              run() {
+                throw new Error("boom");
+              },
+            }),
+          ],
+        }),
+      ],
+    });
+    await errOrderCli.run(["db", "migrate"], { terminal: term });
+
+    expect(errOrder).toEqual([
+      "migrate",
+      "migrate-mw",
+      "db",
+      "db-mw",
+      "root-mw",
+      "root",
+    ]);
+
+    // ctx.run() inherits parent terminal, theme, and logger unless overridden
+    const childTerm = createMemoryTerminal({ color: true });
+    let childThemeAccent = "";
+    let childLogLevel = "";
+    const nestedCli = createTestBaseCli({
+      commands: [
+        command("parent", {
+          async run(ctx) {
+            await ctx.run(["child"]);
+          },
+        }),
+        command("child", {
+          run(ctx) {
+            childThemeAccent = ctx.log.theme.accent("ok");
+            childLogLevel = ctx.log.level;
+            ctx.terminal.stdout("from-child");
+          },
+        }),
+      ],
+    });
+    await nestedCli.run(["parent"], {
+      terminal: childTerm,
+      theme: { accent: "magenta" },
+      logger: { level: "debug" },
+    });
+
+    expect(childTerm.stdoutText()).toBe("from-child");
+    expect(childLogLevel).toBe("debug");
+    expect(childThemeAccent).toContain("\u001B[35m");
+  });
+
+  it("supports exclusive() branch-scoped required flags and Boolean / Types.Counter positional args", async () => {
+    const term = createMemoryTerminal();
+    let captured: unknown;
+
+    const app = createTestBaseCli({
+      commands: [
+        command("login", {
+          flags: exclusive(
+            { token: String },
+            {
+              user: { type: String, required: true },
+              pass: { type: String, required: true },
+            },
+          ),
+          run(ctx) {
+            captured = ctx.flags;
+          },
+        }),
+        command("pos <flag> <count>", {
+          args: { flag: Boolean, count: Types.Counter },
+          run(ctx) {
+            captured = ctx.args;
+          },
+        }),
+      ],
+    });
+
+    // exclusive() allows omitting all branches, using token alone, or using user+pass together
+    expect((await app.run(["login"], { terminal: term })).ok).toBeTruthy();
+    expect(
+      (await app.run(["login", "--token", "abc"], { terminal: term })).ok,
+    ).toBeTruthy();
+    expect(captured).toEqual({
+      token: "abc",
+      user: undefined,
+      pass: undefined,
+    });
+    await expect(
+      app.run(["login", "--user", "alice"], {
+        terminal: term,
+        throwOnError: true,
+      }),
+    ).rejects.toThrow(ConstraintError);
+    expect(
+      (
+        await app.run(["login", "--user", "alice", "--pass", "s3cr3t"], {
+          terminal: term,
+        })
+      ).ok,
+    ).toBeTruthy();
+
+    // Boolean & Types.Counter positional args convert properly
+    expect(
+      (await app.run(["pos", "true", "3"], { terminal: term })).ok,
+    ).toBeTruthy();
+    expect(captured).toEqual({ flag: true, count: 3 });
+
+    await expect(
+      app.run(["pos", "not-bool", "3"], { terminal: term, throwOnError: true }),
+    ).rejects.toThrow(ValidationError);
+    await expect(
+      app.run(["pos", "false", "-1"], { terminal: term, throwOnError: true }),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it("supports structured execution via cli.invoke() and ctx.invoke() without argv string round-tripping", async () => {
+    const events: string[] = [];
+    let captured: unknown;
+
+    const objectSchema = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "test",
+        validate: (v: unknown) =>
+          typeof v === "object" && v !== null && !Array.isArray(v)
+            ? { value: v as Record<string, unknown> }
+            : { issues: [{ message: "expected object" }] },
+      },
+    };
+
+    const withAuth = middleware({
+      setup() {
+        events.push("setup");
+
+        return { actor: "mcp" };
+      },
+      async run(_ctx, next) {
+        events.push("mw:before");
+        await next();
+        events.push("mw:after");
+      },
+    });
+
+    const app = createTestBaseCli({
+      use: [withAuth],
+      commands: [
+        command("release <channel> -- [extra...]", {
+          use: [withAuth],
+          flags: [
+            oneOf(
+              { verbose: { type: Types.Counter, env: "VERBOSE" } },
+              { quiet: Boolean },
+            ),
+            {
+              inspect: { type: Number, implicitValue: 9229 },
+              payload: objectSchema,
+            },
+          ],
+          run(ctx) {
+            captured = {
+              args: ctx.args,
+              flags: ctx.flags,
+              actor: ctx.state.actor,
+              doubleDash: ctx.raw.doubleDash,
+            };
+          },
+        }),
+        command("db [action]", {
+          commands: [
+            command("migrate", {
+              run() {
+                events.push("db:migrate");
+              },
+            }),
+          ],
+          run(ctx) {
+            events.push(`db:self:${ctx.args.action ?? ""}`);
+          },
+        }),
+        command("stop", {
+          run(ctx) {
+            ctx.exit(7);
+          },
+        }),
+        command("bridge", {
+          async run(ctx) {
+            const res = await ctx.invoke({
+              commandPath: ["db"],
+              args: { action: "migrate" },
+            });
+            ctx.terminal.stdout(`bridge:${res.exitCode}`);
+          },
+        }),
+      ],
+    });
+
+    const term = createMemoryTerminal({ env: { VERBOSE: "5" } });
+    // Preserves explicit counter 0 as provided (overrides env & satisfies oneOf), raw objects, IMPLICIT_FLAG_VALUE, and dash-prefixed args
+    const res = await app.invoke(
+      {
+        commandPath: ["release"],
+        args: { channel: "--help", extra: ["--dry-run", "-v"] },
+        flags: {
+          verbose: 0,
+          inspect: IMPLICIT_FLAG_VALUE,
+          payload: { nested: 42 },
+        },
+        doubleDash: ["--raw"],
+      },
+      { terminal: term },
+    );
+
+    expect(res).toEqual({ ok: true, exitCode: 0 });
+    expect(events).toEqual(["setup", "mw:before", "mw:after"]);
+    expect(captured).toEqual({
+      args: { channel: "--help", extra: ["--dry-run", "-v"] },
+      flags: {
+        verbose: 0,
+        quiet: false,
+        inspect: 9229,
+        payload: { nested: 42 },
+      },
+      actor: "mcp",
+      doubleDash: ["--raw"],
+    });
+
+    // Runnable parent command does not misroute positional matching subcommand name, and ctx.invoke inherits terminal
+    events.length = 0;
+    const bridgeTerm = createMemoryTerminal();
+    const bridgeRes = await app.run(["bridge"], { terminal: bridgeTerm });
+
+    expect(bridgeRes.ok).toBeTruthy();
+    expect(events).toContain("db:self:migrate");
+    expect(events).not.toContain("db:migrate");
+    expect(bridgeTerm.stdoutText()).toBe("bridge:0");
+
+    // Rejects unknown flags and unknown args
+    await expect(
+      app.invoke(
+        {
+          commandPath: ["release"],
+          args: { channel: "beta" },
+          flags: { typo: true },
+        },
+        { terminal: term, throwOnError: true },
+      ),
+    ).rejects.toThrow(UnknownFlagError);
+    await expect(
+      app.invoke(
+        {
+          commandPath: ["release"],
+          args: { channel: "beta", nope: "x" },
+          flags: { verbose: 1 },
+        },
+        { terminal: term, throwOnError: true },
+      ),
+    ).rejects.toThrow(ValidationError);
+
+    // Supports ctx.exit() cleanly
+    const exitRes = await app.invoke(
+      { commandPath: ["stop"] },
+      { terminal: term, throwOnError: true },
+    );
+
+    expect(exitRes).toEqual({ ok: false, exitCode: 7 });
   });
 });

@@ -16,7 +16,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/clercjs/clerc.git",
-    "directory": "/"
+    "directory": "packages/clerc"
   },
   "bugs": {
     "url": "https://github.com/clercjs/clerc/issues"
@@ -39,8 +39,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@clerc/logger": "workspace:*",
     "@clerc/theme": "workspace:*",
+    "@clerc/ui": "workspace:*",
     "fast-string-width": "catalog:cli"
   }
 }

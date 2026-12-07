@@ -4,7 +4,7 @@ title: Spinners and Prompts
 
 # Spinners and Prompts
 
-Clerc includes task spinners on `ctx.log` and re-exports `@clack/prompts` from `clerc/prompts` for interactive terminal input.
+Clerc includes task spinners on `ctx.log` and Clerc-styled interactive prompts (`@clerc/ui/prompts`, re-exported from `clerc/prompts`) built on `@clack/core`.
 
 ## Task Spinners (`ctx.log.task`)
 
@@ -47,7 +47,7 @@ s.stop("Connected");
 
 ## Interactive Prompts
 
-`clerc/prompts` re-exports `@clack/prompts` (`text`, `select`, `confirm`, `multiselect`, `autocomplete`, `password`, `isCancel`, etc.) as a dedicated subpath so non-interactive commands skip loading prompt widgets at startup. You can import it at the top level or lazily inside a command's `run()` handler:
+`clerc/prompts` (also available standalone from `@clerc/ui/prompts`) provides Clerc-styled interactive prompts (`text`, `password`, `confirm`, `select`, `multiselect`, `autocomplete`, `isCancel`) using the same right-aligned word labels and `@clerc/theme` tokens as `ctx.log`. Non-interactive commands skip loading prompt widgets at startup. You can import it at the top level or lazily inside a command's `run()` handler:
 
 ```ts
 import { cli, command } from "clerc";
@@ -78,7 +78,7 @@ const app = cli({ name: "acme", version: "1.0.0", commands: [deploy] });
 
 ## Non-TTY Safety and Piped Input
 
-All interactive prompt helpers exported by `clerc/prompts` (`text`, `select`, `confirm`, `multiselect`, `autocomplete`, `password`, `path`, `date`, `multiline`, `selectKey`, etc.) automatically guard against non-TTY execution: if `process.stdin.isTTY` or `process.stdout.isTTY` is `false` (and no custom `input`/`output` stream is supplied), they fail fast with a clear error instead of hanging CI jobs or scripts.
+All interactive prompt helpers exported by `clerc/prompts` (`text`, `password`, `confirm`, `select`, `multiselect`, `autocomplete`) automatically guard against non-TTY execution: if `process.stdin.isTTY` or `process.stdout.isTTY` is `false` (and no custom `input`/`output` stream is supplied), they fail fast with a clear error instead of hanging CI jobs or scripts.
 
 Pair `--yes` flags or `ctx.terminal.isInputTTY` + `ctx.terminal.readStdin()` with interactive prompts so your CLI works smoothly in both interactive terminals and automated pipelines:
 
@@ -97,5 +97,46 @@ const setSecret = command("set-secret <name>", {
     }
     ctx.log.success(`Saved ${ctx.args.name} (${value.length} chars)`);
   },
+});
+```
+
+## Automatic Fallback Prompts (`@clerc/plugin-prompts`)
+
+Install `@clerc/plugin-prompts` and add `fallbackPrompts()` to `cli({ use: [...] })` to automatically prompt for missing required arguments and flags in interactive TTY sessions. Enum types map to `select` / `multiselect`, `meta: { prompt: { password: true } }` masks secrets, invalid input is validated inline without exiting, and CI or piped runs still fail with standard missing-argument/flag errors:
+
+```ts
+import { fallbackPrompts } from "@clerc/plugin-prompts";
+import { Types, cli, command } from "clerc";
+
+const deploy = command("deploy <env>", {
+  args: {
+    env: {
+      type: Types.Enum("staging", "prod"),
+      description: "Target environment",
+    },
+  },
+  flags: {
+    port: {
+      type: Types.Integer({ min: 1, max: 65_535 }),
+      required: true,
+      description: "Server port",
+    },
+    token: {
+      type: String,
+      required: true,
+      description: "API token",
+      meta: { prompt: { password: true } },
+    },
+  },
+  run(ctx) {
+    ctx.log.success(`Deploying to ${ctx.args.env} on port ${ctx.flags.port}`);
+  },
+});
+
+const app = cli({
+  name: "acme",
+  version: "2.0.0",
+  use: [fallbackPrompts()],
+  commands: [deploy],
 });
 ```
