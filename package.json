@@ -31,6 +31,7 @@
     "@clerc/docgen": "workspace:*",
     "@clerc/plugin-completions": "workspace:*",
     "@clerc/plugin-mcp": "workspace:*",
+    "@clerc/plugin-prompts": "workspace:*",
     "@clerc/plugin-update-notifier": "workspace:*",
     "@clerc/test-utils": "workspace:*",
     "@clerc/ui": "workspace:*",

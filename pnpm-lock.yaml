@@ -173,9 +173,9 @@ settings:
 
 catalogs:
   cli:
-    '@clack/prompts':
-      specifier: ^1.9.0
-      version: 1.9.0
+    '@clack/core':
+      specifier: ^1.6.0
+      version: 1.6.0
     fast-string-width:
       specifier: ^3.0.2
       version: 3.0.2
@@ -267,12 +267,18 @@ importers:
       '@clerc/plugin-mcp':
         specifier: workspace:*
         version: link:packages/plugin-mcp
+      '@clerc/plugin-prompts':
+        specifier: workspace:*
+        version: link:packages/plugin-prompts
       '@clerc/plugin-update-notifier':
         specifier: workspace:*
         version: link:packages/plugin-update-notifier
       '@clerc/test-utils':
         specifier: workspace:*
         version: link:packages/test-utils
+      '@clerc/ui':
+        specifier: workspace:*
+        version: link:packages/ui
       '@so1ve/eslint-config':
         specifier: catalog:lint
         version: 4.7.0(@typescript-eslint/typescript-estree@8.73.0(supports-color@9.4.0)(typescript@7.0.2))(eslint-import-resolver-node@0.3.9(supports-color@9.4.0))(eslint@10.15.0(jiti@2.6.1)(supports-color@9.4.0))(prettier@3.10.1)(supports-color@9.4.0)(ts-declaration-location@1.0.7(typescript@7.0.2))(vitest@5.1.1)
@@ -345,12 +351,12 @@ importers:
 
   packages/clerc:
     dependencies:
-      '@clerc/logger':
-        specifier: workspace:*
-        version: link:../logger
       '@clerc/theme':
         specifier: workspace:*
         version: link:../theme
+      '@clerc/ui':
+        specifier: workspace:*
+        version: link:../ui
       fast-string-width:
         specifier: catalog:cli
         version: 3.0.2
@@ -364,15 +370,6 @@ importers:
         specifier: workspace:*
         version: link:../clerc
 
-  packages/logger:
-    dependencies:
-      '@clack/prompts':
-        specifier: catalog:cli
-        version: 1.9.0
-      '@clerc/theme':
-        specifier: workspace:*
-        version: link:../theme
-
   packages/plugin-completions:
     devDependencies:
       clerc:
@@ -381,6 +378,19 @@ importers:
 
   packages/plugin-mcp:
     devDependencies:
+      clerc:
+        specifier: workspace:*
+        version: link:../clerc
+
+  packages/plugin-prompts:
+    dependencies:
+      '@clerc/ui':
+        specifier: workspace:*
+        version: link:../ui
+    devDependencies:
+      '@clerc/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
       clerc:
         specifier: workspace:*
         version: link:../clerc
@@ -398,6 +408,18 @@ importers:
         version: link:../clerc
 
   packages/theme: {}
+
+  packages/ui:
+    dependencies:
+      '@clack/core':
+        specifier: catalog:cli
+        version: 1.6.0
+      '@clerc/theme':
+        specifier: workspace:*
+        version: link:../theme
+      fast-string-width:
+        specifier: catalog:cli
+        version: 3.0.2
 
 packages:
 
@@ -516,10 +538,6 @@ packages:
 
   '@clack/core@1.6.0':
     resolution: {integrity: sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==}
-    engines: {node: '>= 20.12.0'}
-
-  '@clack/prompts@1.9.0':
-    resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
 
   '@docsearch/css@4.7.1':
@@ -3077,8 +3095,8 @@ packages:
   fast-string-width@3.0.2:
     resolution: {integrity: sha512-gX8LrtNEI5hq8DVUfRQMbr5lpaS4nMIWV+7XEbXk2b8kiQIizgnlr12B4dA3ZEx3308ze0O4Q1R+cHts8kyUJg==}
 
-  fast-wrap-ansi@0.2.2:
-    resolution: {integrity: sha512-7F2Fl+TjRSenLqlU3UjSH0iyqopqoZIu7eZVpEirP2g1GtWa2G/ecEmBdgz31+Mxr+ELclgg6sokpSFIQiZ02Q==}
+  fast-wrap-ansi@0.2.4:
+    resolution: {integrity: sha512-JOeD2reFcbgF7Qz7OXH6wZ+BQUGGJYvMBjYl6wGJHhAe2sLahOawXXMYdoV37pGZnjp/RY5d5XFijOgO20CWMw==}
 
   fault@2.0.1:
     resolution: {integrity: sha512-WtySTkS4OKev5JtpHXnib4Gxiurzh5NCGvWrFaZ34m6JehfTUhKZvn9njTfw48t6JumVQOmrKqpmGcdwxnhqBQ==}
@@ -4237,8 +4255,8 @@ packages:
     resolution: {integrity: sha512-2wcC/oGxHis/BoHkkPwldgiPSYcpZK3JU28WoMVv55yHJgcZ8rlXvuG9iZggz+sU1d4bRgIGASwyWqjxu3FM0g==}
     engines: {node: '>=18'}
 
-  sisteransi@2.0.0:
-    resolution: {integrity: sha512-2WCqLdt12eN6ehLI50S2/ZxoowXU3DD1KVPRyVP0WEsFahrGZZmCdq1K59qjJljMRIDTwx1D9YaRK+hDneBUMg==}
+  sisteransi@2.0.1:
+    resolution: {integrity: sha512-Xeg0ma58PRiVJnAZKotI4Re8LKcjRIvle3ynYviPguyb7NVYgMqnhCf0zQxxkKj26vxL0ZPsC9cicDyRDeZbwA==}
     engines: {node: '>=20'}
 
   source-map-js@1.2.4:
@@ -4950,15 +4968,8 @@ snapshots:
   '@clack/core@1.6.0':
     dependencies:
       fast-string-width: 3.0.2
-      fast-wrap-ansi: 0.2.2
-      sisteransi: 2.0.0
-
-  '@clack/prompts@1.9.0':
-    dependencies:
-      '@clack/core': 1.6.0
-      fast-string-width: 3.0.2
-      fast-wrap-ansi: 0.2.2
-      sisteransi: 2.0.0
+      fast-wrap-ansi: 0.2.4
+      sisteransi: 2.0.1
 
   '@docsearch/css@4.7.1': {}
 
@@ -7479,7 +7490,7 @@ snapshots:
     dependencies:
       fast-string-truncated-width: 3.0.3
 
-  fast-wrap-ansi@0.2.2:
+  fast-wrap-ansi@0.2.4:
     dependencies:
       fast-string-width: 3.0.2
 
@@ -8915,7 +8926,7 @@ snapshots:
       mrmime: 2.0.1
       totalist: 3.0.1
 
-  sisteransi@2.0.0: {}
+  sisteransi@2.0.1: {}
 
   source-map-js@1.2.4: {}
 

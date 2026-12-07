@@ -1,0 +1,50 @@
+{
+  "name": "@clerc/plugin-prompts",
+  "version": "2.0.0-beta.5",
+  "author": "Ray <i@mk1.io> (https://github.com/so1ve)",
+  "type": "module",
+  "description": "Clerc plugin that automatically prompts for missing required arguments and flags on interactive TTYs.",
+  "keywords": [
+    "clerc",
+    "clerc-plugin",
+    "cli",
+    "prompts",
+    "interactive",
+    "terminal"
+  ],
+  "homepage": "https://github.com/clercjs/clerc/tree/main/packages/plugin-prompts#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/clercjs/clerc.git",
+    "directory": "/"
+  },
+  "bugs": {
+    "url": "https://github.com/clercjs/clerc/issues"
+  },
+  "license": "MIT",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.mts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@clerc/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@clerc/test-utils": "workspace:*",
+    "clerc": "workspace:*"
+  },
+  "peerDependencies": {
+    "clerc": "*"
+  }
+}
