@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 import { createMemoryTerminal } from "@clerc/test-utils";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import type { Cli, Command } from "clerc";
 import { Types, cli, command, getCommandFlags } from "clerc";
 import { describe, expect, it } from "vitest";
-import * as z from "zod";
 
 import type { McpOptions } from "../src";
 import { mcp } from "../src";
@@ -19,6 +19,9 @@ import { createTools } from "../src/tools";
 const fixture = fileURLToPath(new URL("./fixtures/cli.ts", import.meta.url));
 const loader = new URL("./fixtures/loader.ts", import.meta.url).href;
 const { signal } = new AbortController();
+
+const toJsonSchema = (schema: StandardSchemaWithJSON) =>
+  schema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
 
 const textOf = ({ content }: CallToolResult): string =>
   content.map((block) => (block.type === "text" ? block.text : "")).join("");
@@ -178,7 +181,7 @@ describe("@clerc/plugin-mcp", () => {
         }),
       );
 
-      expect(z.toJSONSchema(inputSchema)).toMatchObject({
+      expect(toJsonSchema(inputSchema)).toMatchObject({
         properties: {
           name: { type: "string", description: "Project name" },
           count: { type: "number", description: "(default: 1)" },
@@ -202,7 +205,7 @@ describe("@clerc/plugin-mcp", () => {
         }),
       );
 
-      expect(z.toJSONSchema(copy.inputSchema)).toMatchObject({
+      expect(toJsonSchema(copy.inputSchema)).toMatchObject({
         properties: {
           source: { type: "string" },
           dest: { type: "string" },
@@ -224,18 +227,49 @@ describe("@clerc/plugin-mcp", () => {
             mode: {
               type: String,
               description: "Deploy mode",
-              meta: { mcp: { schema: z.enum(["fast", "safe"]) } },
+              meta: {
+                mcp: { schema: { type: "string", enum: ["fast", "safe"] } },
+              },
+            },
+            strategy: {
+              type: String,
+              description: "Rollout strategy",
+              meta: {
+                mcp: {
+                  schema: {
+                    "~standard": {
+                      version: 1,
+                      vendor: "test",
+                      validate: (value: unknown) => ({ value }),
+                      jsonSchema: {
+                        input: () => ({
+                          $schema:
+                            "https://json-schema.org/draft/2020-12/schema",
+                          type: "string",
+                          enum: ["blue-green", "canary"],
+                        }),
+                        output: () => ({ type: "string" }),
+                      },
+                    },
+                  },
+                },
+              },
             },
           },
         }),
       );
 
-      expect(z.toJSONSchema(deploy.inputSchema).properties).toEqual({
+      expect(toJsonSchema(deploy.inputSchema).properties).toEqual({
         env: { type: "string" },
         mode: {
           type: "string",
           enum: ["fast", "safe"],
           description: "Deploy mode",
+        },
+        strategy: {
+          type: "string",
+          enum: ["blue-green", "canary"],
+          description: "Rollout strategy",
         },
       });
       expect(deploy.toArgv({ env: "prod", mode: "safe" })).toEqual([
@@ -257,7 +291,7 @@ describe("@clerc/plugin-mcp", () => {
       const lintNode = shadowedModel.tree.findNode(["lint"])!;
 
       expect(
-        z.toJSONSchema(
+        toJsonSchema(
           buildCommandSchema(lintNode, getCommandFlags(shadowedModel, lintNode))
             .inputSchema,
         ).properties,
@@ -270,7 +304,7 @@ describe("@clerc/plugin-mcp", () => {
         command("exec <command>", { stopParsing: "first-positional" }),
       );
 
-      expect(z.toJSONSchema(execSchema.inputSchema).properties).toHaveProperty(
+      expect(toJsonSchema(execSchema.inputSchema).properties).toHaveProperty(
         "rest",
       );
       expect(
@@ -287,7 +321,7 @@ describe("@clerc/plugin-mcp", () => {
         command("fmt", { flags: { toString: String } }),
       );
 
-      expect(z.toJSONSchema(protoSchema.inputSchema).properties).toHaveProperty(
+      expect(toJsonSchema(protoSchema.inputSchema).properties).toHaveProperty(
         "toString",
       );
 
@@ -312,7 +346,7 @@ describe("@clerc/plugin-mcp", () => {
         }),
       );
 
-      expect(z.toJSONSchema(inputSchema).properties).toMatchObject({
+      expect(toJsonSchema(inputSchema).properties).toMatchObject({
         val: { type: "string" },
         size: { description: "Byte size (default: 10)" },
       });
@@ -451,7 +485,9 @@ describe("@clerc/plugin-mcp", () => {
         { include: ["echo"] },
       );
 
-      expect(tool?.inputSchema.shape).not.toHaveProperty("verbose");
+      expect(toJsonSchema(tool.inputSchema).properties).not.toHaveProperty(
+        "verbose",
+      );
 
       expect(() =>
         namesOf(

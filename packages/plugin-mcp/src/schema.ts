@@ -1,23 +1,47 @@
+import type {
+  JsonSchemaType,
+  StandardSchemaWithJSON,
+} from "@modelcontextprotocol/server";
+import { fromJsonSchema } from "@modelcontextprotocol/server";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import type { ArgDescriptor, CommandNode, FlagDescriptor } from "clerc";
-import * as z from "zod";
+
+import type { McpFieldSchema } from "./types";
 
 export type ToolInput = Record<string, unknown>;
 
+type JsonSchema = Record<string, unknown>;
+
 export interface CommandSchema {
-  readonly inputSchema: z.ZodObject;
+  readonly inputSchema: StandardSchemaWithJSON<ToolInput, ToolInput>;
   readonly toArgv: (input: ToolInput) => string[];
 }
+
+const validator = new AjvJsonSchemaValidator();
 
 const isExposedArg = (arg: ArgDescriptor): boolean =>
   arg.meta?.mcp?.enabled ?? true;
 
-function fromJsonSchemaSafe(
-  toJsonSchema: () => Record<string, unknown>,
-): z.ZodType {
+const isStandardSchemaWithJson = (
+  value: unknown,
+): value is StandardSchemaWithJSON =>
+  typeof value === "object" &&
+  value !== null &&
+  "~standard" in value &&
+  typeof (value as StandardSchemaWithJSON)["~standard"]?.jsonSchema?.input ===
+    "function";
+
+function stripSchemaKeyword(schema: JsonSchema): JsonSchema {
+  const { $schema: _, ...rest } = schema;
+
+  return rest;
+}
+
+function readJsonSchemaSafe(toJsonSchema: () => JsonSchema): JsonSchema {
   try {
-    return z.fromJSONSchema(toJsonSchema());
+    return stripSchemaKeyword(toJsonSchema());
   } catch {
-    return z.string();
+    return { type: "string" };
   }
 }
 
@@ -29,32 +53,35 @@ function formatDefault(value: unknown): string {
   }
 }
 
-function wrapField(
-  schema: z.ZodType,
+function resolveFieldSchema(
+  override: McpFieldSchema | undefined,
+  fallback: () => JsonSchema,
   description: string,
-  optional: boolean,
-): z.ZodType {
-  const described =
-    description && schema.description === undefined
-      ? schema.describe(description)
-      : schema;
+): JsonSchema {
+  const base =
+    override === undefined
+      ? fallback()
+      : isStandardSchemaWithJson(override)
+        ? readJsonSchemaSafe(() =>
+            override["~standard"].jsonSchema.input({
+              target: "draft-2020-12",
+            }),
+          )
+        : stripSchemaKeyword(override);
 
-  return optional ? described.optional() : described;
+  return description && base.description === undefined
+    ? { ...base, description }
+    : base;
 }
 
-const buildArgField = (arg: ArgDescriptor): z.ZodType =>
-  wrapField(
-    arg.meta?.mcp?.schema ?? fromJsonSchemaSafe(arg.toJsonSchema),
+const buildArgField = (arg: ArgDescriptor): JsonSchema =>
+  resolveFieldSchema(
+    arg.meta?.mcp?.schema,
+    () => readJsonSchemaSafe(arg.toJsonSchema),
     arg.description ?? "",
-    !arg.isRequired || arg.env !== undefined,
   );
 
-function buildFlagField(flag: FlagDescriptor): z.ZodType {
-  const schema =
-    flag.meta?.mcp?.schema ??
-    (flag.implicitValue === undefined
-      ? fromJsonSchemaSafe(flag.toJsonSchema)
-      : z.union([z.boolean(), fromJsonSchemaSafe(flag.toJsonSchema)]));
+function buildFlagField(flag: FlagDescriptor): JsonSchema {
   const value = flag.default;
   const hasDefault = value !== undefined && typeof value !== "function";
   const description = [
@@ -64,10 +91,16 @@ function buildFlagField(flag: FlagDescriptor): z.ZodType {
     .filter(Boolean)
     .join(" ");
 
-  return wrapField(
-    schema,
+  return resolveFieldSchema(
+    flag.meta?.mcp?.schema,
+    () => {
+      const base = readJsonSchemaSafe(flag.toJsonSchema);
+
+      return flag.implicitValue === undefined
+        ? base
+        : { anyOf: [{ type: "boolean" }, base] };
+    },
     description,
-    !flag.required || flag.env !== undefined,
   );
 }
 
@@ -124,20 +157,33 @@ export function buildCommandSchema(
   node: CommandNode,
   flags: readonly FlagDescriptor[],
 ): CommandSchema {
-  const shape: Record<string, z.ZodType> = Object.create(null);
+  const properties: Record<string, JsonSchema> = {};
+  const required: string[] = [];
 
-  function define(name: string, schema: z.ZodType): void {
-    if (Object.hasOwn(shape, name)) {
+  function define(name: string, schema: JsonSchema, isRequired: boolean): void {
+    if (Object.hasOwn(properties, name)) {
       throw new Error(
         `Command "${node.fullPath.join(" ")}" defines "${name}" more than once`,
       );
     }
-    shape[name] = schema;
+    Object.defineProperty(properties, name, {
+      value: schema,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    if (isRequired) {
+      required.push(name);
+    }
   }
 
   for (const arg of node.args) {
     if (isExposedArg(arg)) {
-      define(arg.name, buildArgField(arg));
+      define(
+        arg.name,
+        buildArgField(arg),
+        arg.isRequired && arg.env === undefined,
+      );
     }
   }
 
@@ -145,7 +191,11 @@ export function buildCommandSchema(
     (flag) => flag.meta?.mcp?.enabled ?? !flag.hidden,
   );
   for (const flag of visibleFlags) {
-    define(flag.name, buildFlagField(flag));
+    define(
+      flag.name,
+      buildFlagField(flag),
+      flag.required && flag.env === undefined,
+    );
   }
 
   const mainArgs = node.args.filter((arg) => !arg.afterDoubleDash);
@@ -157,15 +207,24 @@ export function buildCommandSchema(
   if (passesRest) {
     define(
       "rest",
-      z
-        .array(z.string())
-        .optional()
-        .describe("Extra arguments passed through verbatim"),
+      {
+        type: "array",
+        items: { type: "string" },
+        description: "Extra arguments passed through verbatim",
+      },
+      false,
     );
   }
 
+  const jsonSchema = {
+    type: "object",
+    properties,
+    additionalProperties: false,
+    ...(required.length > 0 ? { required } : {}),
+  } as JsonSchemaType;
+
   return {
-    inputSchema: z.strictObject(shape),
+    inputSchema: fromJsonSchema<ToolInput>(jsonSchema, validator),
     toArgv(input) {
       const main = serializePositionalArgs(mainArgs, input, hasDoubleDash);
       const after = serializePositionalArgs(afterArgs, input, false);

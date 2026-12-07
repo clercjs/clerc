@@ -129,7 +129,7 @@ Importing `@clerc/plugin-mcp` augments `CommandCustomMeta`, `FlagCustomMeta`, an
 
 ### Flags & Arguments (`FlagCustomMeta.mcp` / `ArgCustomMeta.mcp`)
 
-| Field     | Type      | Description                                                |
-| --------- | --------- | ---------------------------------------------------------- |
-| `enabled` | `boolean` | Set `false` to omit the flag or argument from tool inputs. |
-| `schema`  | `ZodType` | Provide a custom Zod schema for the MCP tool field.        |
+| Field     | Type                                                | Description                                                                                          |
+| --------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `enabled` | `boolean`                                           | Set `false` to omit the flag or argument from tool inputs.                                           |
+| `schema`  | `StandardSchemaWithJSON \| Record<string, unknown>` | Provide a custom Standard Schema (e.g. Zod, Valibot, ArkType) or JSON Schema for the MCP tool field. |

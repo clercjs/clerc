@@ -43,8 +43,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/node": "catalog:mcp",
-    "@modelcontextprotocol/server": "catalog:mcp",
-    "zod": "catalog:mcp"
+    "@modelcontextprotocol/server": "catalog:mcp"
   },
   "devDependencies": {
     "@clerc/test-utils": "workspace:*",

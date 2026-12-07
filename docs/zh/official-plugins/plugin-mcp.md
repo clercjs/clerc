@@ -129,7 +129,7 @@ await app.runMain();
 
 ### 选项与参数（`FlagCustomMeta.mcp` / `ArgCustomMeta.mcp`）
 
-| 字段      | 类型      | 说明                                          |
-| --------- | --------- | --------------------------------------------- |
-| `enabled` | `boolean` | 设为 `false` 将该选项或参数从工具输入中隐藏。 |
-| `schema`  | `ZodType` | 为该字段指定自定义 Zod Schema。               |
+| 字段      | 类型                                                | 说明                                                                           |
+| --------- | --------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `enabled` | `boolean`                                           | 设为 `false` 将该选项或参数从工具输入中隐藏。                                  |
+| `schema`  | `StandardSchemaWithJSON \| Record<string, unknown>` | 为该字段指定自定义 Standard Schema（如 Zod、Valibot、ArkType）或 JSON Schema。 |

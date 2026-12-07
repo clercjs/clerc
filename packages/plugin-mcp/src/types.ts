@@ -1,6 +1,8 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type {
+  McpServer,
+  StandardSchemaWithJSON,
+} from "@modelcontextprotocol/server";
 import type { CliModel } from "clerc";
-import type { ZodType } from "zod";
 
 import type { Runner } from "./runners";
 
@@ -18,9 +20,11 @@ export interface McpCommandMeta {
   readonly meta?: Record<string, unknown>;
 }
 
+export type McpFieldSchema = StandardSchemaWithJSON | Record<string, unknown>;
+
 export interface McpFieldMeta {
   readonly enabled?: boolean;
-  readonly schema?: ZodType;
+  readonly schema?: McpFieldSchema;
 }
 
 export interface McpOptions {

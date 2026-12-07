@@ -46,4 +46,3 @@ catalogs:
   mcp:
     "@modelcontextprotocol/node": "^2.1.2"
     "@modelcontextprotocol/server": "^2.4.0"
-    zod: "^4.6.7"

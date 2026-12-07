@@ -9,7 +9,12 @@ import { createRunner } from "./runners";
 import { createServer } from "./server";
 import { createTools } from "./tools";
 import { serveHttp, serveStdio } from "./transports";
-import type { McpCommandMeta, McpFieldMeta, McpOptions } from "./types";
+import type {
+  McpCommandMeta,
+  McpFieldMeta,
+  McpFieldSchema,
+  McpOptions,
+} from "./types";
 
 declare module "clerc" {
   interface CommandCustomMeta {
@@ -23,7 +28,14 @@ declare module "clerc" {
   }
 }
 
-export type { McpCommandMeta, McpFieldMeta, McpOptions, RunResult, Runner };
+export type {
+  McpCommandMeta,
+  McpFieldMeta,
+  McpFieldSchema,
+  McpOptions,
+  RunResult,
+  Runner,
+};
 
 const PARENT_ONLY_EXEC_ARG_RE = /^--(?:inspect|watch)/;
 
