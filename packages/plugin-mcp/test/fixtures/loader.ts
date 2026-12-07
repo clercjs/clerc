@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const packagesDir = path.resolve(import.meta.dirname, "../../..");
-const packagesUrl = pathToFileURL(packagesDir).href;
 
 const workspaceEntries: Readonly<Record<string, string>> = {
   "clerc": "clerc/src/index.ts",
@@ -36,6 +35,24 @@ function resolveTsTarget(basePath: string): string | undefined {
   return match ? pathToFileURL(match).href : undefined;
 }
 
+function resolveParentDir(parentURL: string | undefined): string | undefined {
+  if (!parentURL?.startsWith("file:")) {
+    return undefined;
+  }
+  const parentPath = fileURLToPath(parentURL);
+  const rel = path.relative(packagesDir, parentPath);
+  const segments = rel.split(path.sep);
+  if (
+    segments[0] === ".." ||
+    path.isAbsolute(rel) ||
+    segments.includes("node_modules")
+  ) {
+    return undefined;
+  }
+
+  return path.dirname(parentPath);
+}
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
     const entry = workspaceEntries[specifier];
@@ -46,16 +63,13 @@ registerHooks({
       };
     }
 
-    if (
-      context.parentURL?.startsWith(packagesUrl) &&
-      !context.parentURL.includes("/node_modules/") &&
-      (specifier.startsWith("./") || specifier.startsWith("../"))
-    ) {
-      const target = resolveTsTarget(
-        path.resolve(path.dirname(fileURLToPath(context.parentURL)), specifier),
-      );
-      if (target) {
-        return { url: target, shortCircuit: true };
+    if (specifier.startsWith("./") || specifier.startsWith("../")) {
+      const parentDir = resolveParentDir(context.parentURL);
+      if (parentDir) {
+        const target = resolveTsTarget(path.resolve(parentDir, specifier));
+        if (target) {
+          return { url: target, shortCircuit: true };
+        }
       }
     }
 

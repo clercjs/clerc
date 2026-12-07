@@ -10,9 +10,7 @@ import { mcp } from "../src";
 export const fixture = fileURLToPath(
   new URL("./fixtures/cli.ts", import.meta.url),
 );
-export const loader = fileURLToPath(
-  new URL("./fixtures/loader.ts", import.meta.url),
-);
+export const loader = new URL("./fixtures/loader.ts", import.meta.url).href;
 
 export const createCli = (options?: McpOptions, extra: Command[] = []): Cli =>
   cli("[files...]", {

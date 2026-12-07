@@ -144,6 +144,8 @@ describe("http", () => {
 
     server.kill("SIGINT");
 
-    await expect(once(server, "exit")).resolves.toEqual([0, null]);
+    await expect(once(server, "exit")).resolves.toEqual(
+      process.platform === "win32" ? [null, "SIGINT"] : [0, null],
+    );
   });
 });
