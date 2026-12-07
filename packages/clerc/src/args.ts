@@ -307,12 +307,13 @@ export function compileArgs(
 async function resolveTypedArgValue(
   item: CompiledArgItem,
   value: unknown,
+  strictArray = false,
 ): Promise<unknown> {
   if (item.isVariadic) {
     if (Array.isArray(value)) {
       return convertItemList(item.convert, item.token, value, item);
     }
-    if (typeof value === "string") {
+    if (!strictArray && typeof value === "string") {
       const items =
         value.trim() === "" ? [] : value.split(",").map((s) => s.trim());
 
@@ -320,7 +321,11 @@ async function resolveTypedArgValue(
     }
 
     throw new ValidationError(item.token, value, [
-      { message: "expected an array or string" },
+      {
+        message: strictArray
+          ? "expected an array"
+          : "expected an array or string",
+      },
     ]);
   }
 
@@ -390,6 +395,51 @@ export async function resolveExplicitArgs(
       provided,
       env,
     );
+  }
+
+  return { args, provided };
+}
+
+export async function resolveStructuredArgs(
+  compiled: CompiledArgs,
+  inputArgs: Readonly<Record<string, unknown>> | undefined,
+  env: Readonly<Record<string, string | undefined>> = {},
+): Promise<ArgResolutionState> {
+  const args: Record<string, unknown> = {};
+  const provided = new Set<string>();
+  const allItems = [...compiled.main, ...compiled.doubleDash];
+  const byName = new Map(allItems.map((item) => [item.name, item]));
+
+  if (inputArgs) {
+    for (const name of Object.keys(inputArgs)) {
+      const value = inputArgs[name];
+      if (value === undefined) {
+        continue;
+      }
+      if (!byName.has(name)) {
+        throw new ValidationError(name, value, [
+          { message: `unknown argument '${name}'` },
+        ]);
+      }
+    }
+  }
+
+  for (const item of allItems) {
+    if (
+      inputArgs &&
+      Object.hasOwn(inputArgs, item.name) &&
+      inputArgs[item.name] !== undefined
+    ) {
+      provided.add(item.name);
+      args[item.name] = await resolveTypedArgValue(
+        item,
+        inputArgs[item.name],
+        true,
+      );
+    } else if (item.env && env[item.env]) {
+      provided.add(item.name);
+      args[item.name] = await resolveTypedArgValue(item, env[item.env]);
+    }
   }
 
   return { args, provided };

@@ -4,7 +4,12 @@ import { getCommandFlags } from "../command-tree";
 import type { ConstraintKind, FlagConstraint, FlagDescriptor } from "../flags";
 import { DOUBLE_DASH } from "../parser";
 import type { CliModel, GroupDefinition } from "../types";
-import { formatFlagName, formatVersion, resolveAsyncValue } from "../utils";
+import {
+  formatFlagName,
+  formatVersion,
+  resolveAsyncValue,
+  safeStringify,
+} from "../utils";
 
 export interface HelpHeader {
   readonly name: string;
@@ -89,13 +94,11 @@ export interface HelpDocument {
   readonly notes: readonly string[];
 }
 
-function formatDefaultValue(value: unknown): string {
-  if (
-    typeof value === "function" &&
-    "display" in value &&
-    typeof value.display === "string"
-  ) {
-    return value.display;
+function formatDefaultValue(value: unknown): string | undefined {
+  if (typeof value === "function") {
+    return "display" in value && typeof value.display === "string"
+      ? value.display
+      : undefined;
   }
   if (typeof value === "string") {
     return value.length === 0 || /[\s"']/.test(value)
@@ -106,7 +109,7 @@ function formatDefaultValue(value: unknown): string {
     return String(value);
   }
 
-  return JSON.stringify(value);
+  return safeStringify(value);
 }
 
 function buildOptionItem(
@@ -426,9 +429,9 @@ export async function buildHelpDocument(
   const visibleLocalFlags = node.localFlags.filter((f) => !f.hidden);
   const localNames = new Set(node.localFlags.map((f) => f.name));
   const visibleGlobalFlags = [
-    ...(command?.builtin
-      ? []
-      : globalFlags.filter((f) => !f.hidden && !localNames.has(f.name))),
+    ...(node.inheritGlobalFlags
+      ? globalFlags.filter((f) => !f.hidden && !localNames.has(f.name))
+      : []),
     ...node.builtinFlags.filter((f) => !f.hidden),
   ];
   const hasCommandFlags = visibleLocalFlags.length > 0;
@@ -444,7 +447,9 @@ export async function buildHelpDocument(
   const notes = notesSource ? await resolveAsyncValue(notesSource, meta) : [];
 
   const flagMap = new Map<string, FlagDescriptor>(
-    getCommandFlags(model, node).map((f) => [f.name, f]),
+    getCommandFlags(model, node)
+      .filter((f) => !f.hidden)
+      .map((f) => [f.name, f]),
   );
   const visibleFlagGroups = new Set(
     [...visibleLocalFlags, ...visibleGlobalFlags]

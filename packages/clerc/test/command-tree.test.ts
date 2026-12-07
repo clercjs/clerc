@@ -333,4 +333,142 @@ describe("CommandTree", () => {
       (cli as any)({ name: "vite", default: devNoArgs, run() {} }),
     ).toThrow(InvalidSchemaError);
   });
+
+  it("handles default routing edge cases, leading --version before subcommands, reusable default commands, and multi-word alias visibility", async () => {
+    const seen: string[] = [];
+    const term = createMemoryTerminal();
+
+    // Default command with short value flag -f, shadowed -h / -V, and stopParsing: unknown-flag
+    const defaultShortVal = command("run", {
+      flags: { file: { type: String, short: "f" } },
+      run(ctx) {
+        seen.push(`file:${ctx.flags.file}`);
+      },
+    });
+    const shortValCli = cli({
+      name: "acme",
+      version: "1.0.0",
+      commands: [
+        command("build", {
+          run() {
+            seen.push("build");
+          },
+        }),
+      ],
+      default: defaultShortVal,
+    });
+    await shortValCli.run(["-fhello"], { terminal: term });
+    await shortValCli.run(["-fV1"], { terminal: term });
+
+    expect(seen).toEqual(["file:hello", "file:V1"]);
+
+    // Shadowed -h and -V on default command
+    seen.length = 0;
+    const shadowedDefault = command("connect", {
+      flags: {
+        host: { type: String, short: "h" },
+        variant: { type: String, short: "V" },
+      },
+      run(ctx) {
+        seen.push(
+          `host:${ctx.flags.host ?? ""}:var:${ctx.flags.variant ?? ""}`,
+        );
+      },
+    });
+    const shadowCli = cli({
+      name: "acme",
+      version: "1.0.0",
+      default: shadowedDefault,
+    });
+    await shadowCli.run(["-h", "db.local", "-V", "v2"], { terminal: term });
+
+    expect(seen).toEqual(["host:db.local:var:v2"]);
+
+    // Default command with stopParsing: unknown-flag
+    seen.length = 0;
+    const stopDefault = command("exec [args...]", {
+      stopParsing: "unknown-flag",
+      run(ctx) {
+        seen.push(`exec:${ctx.args.args.join(",")}`);
+      },
+    });
+    const stopCli = cli({
+      name: "acme",
+      version: "1.0.0",
+      default: stopDefault,
+    });
+    await stopCli.run(["--unknown", "--help"], { terminal: term });
+
+    expect(seen).toEqual(["exec:--unknown,--help"]);
+
+    term.clear();
+    await stopCli.run(["--version"], { terminal: term });
+
+    expect(term.stdoutText()).toBe("acme v1.0.0");
+
+    // Leading --version / -V before a subcommand prints version cleanly
+    term.clear();
+    const preVerRes = await shortValCli.run(["--version", "build"], {
+      terminal: term,
+    });
+
+    expect(preVerRes).toEqual({ ok: true, exitCode: 0 });
+    expect(term.stdoutText()).toBe("acme v1.0.0");
+
+    term.clear();
+    const preShortVerRes = await shortValCli.run(["-V", "build"], {
+      terminal: term,
+    });
+
+    expect(preShortVerRes).toEqual({ ok: true, exitCode: 0 });
+    expect(term.stdoutText()).toBe("acme v1.0.0");
+
+    // Reusable Command mounted as default under two namespaces
+    const sharedRuns: string[] = [];
+    const sharedLs = command("ls", {
+      run(ctx) {
+        sharedRuns.push(ctx.commandPath.join(" "));
+      },
+    });
+    const reuseCli = cli({
+      name: "acme",
+      commands: [
+        command("a", { default: sharedLs }),
+        command("b", { default: sharedLs }),
+      ],
+    });
+    await reuseCli.run(["a"], { terminal: term });
+    await reuseCli.run(["b"], { terminal: term });
+
+    expect(sharedRuns).toEqual(["a ls", "b ls"]);
+
+    // Multi-word aliases enforce intermediate alias conflicts and hide alias-only nodes from --help
+    const conflictTree = new CommandTreeBuilder();
+    conflictTree.register(makeDef("db", ["d"]));
+
+    expect(() => conflictTree.register(makeDef("migrate", ["d m"]))).toThrow(
+      InvalidSchemaError,
+    );
+
+    const aliasCli = cli({
+      name: "acme",
+      commands: [
+        command("deploy", {
+          aliases: ["x y z"],
+          description: "Deploy app",
+          run() {
+            sharedRuns.push("deploy");
+          },
+        }),
+      ],
+    });
+    term.clear();
+    await aliasCli.run(["--help"], { terminal: term });
+
+    expect(term.stdoutText()).not.toContain("  x");
+
+    await aliasCli.run(["x", "y", "z"], { terminal: term });
+
+    expect(sharedRuns.at(-1)).toBe("deploy");
+  });
 });

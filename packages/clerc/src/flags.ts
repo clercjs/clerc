@@ -7,11 +7,7 @@ import {
   ValidationError,
 } from "./errors";
 import type { ArgvFlagSpec, InvalidFlagValue } from "./parser";
-import {
-  IMPLICIT_FLAG_VALUE,
-  INVALID_BOOL_MSG,
-  parseBooleanLiteral,
-} from "./parser";
+import { IMPLICIT_FLAG_VALUE } from "./parser";
 import type {
   ArrayConstraintOptions,
   CounterSchema,
@@ -24,6 +20,8 @@ import type {
   UnwrapDefault,
 } from "./schema";
 import {
+  convertBoolean,
+  convertCounter,
   convertItemList,
   convertResolvedSingle,
   describeType,
@@ -194,6 +192,12 @@ type IsTypeAny<T extends FlagDefinitionValue> =
         : false
       : false;
 
+type IsBooleanConstructor<T> = [T] extends [BooleanConstructor]
+  ? [BooleanConstructor] extends [T]
+    ? true
+    : false
+  : false;
+
 type InferSingleFlag<T extends FlagDefinitionValue> =
   IsTypeAny<T> extends true
     ? any
@@ -206,7 +210,7 @@ type InferSingleFlag<T extends FlagDefinitionValue> =
             | InferFlagImplicitValue<T>
             | InferFlagDefault<
                 T,
-                [InferSingleType<Item>] extends [boolean]
+                IsBooleanConstructor<Item> extends true
                   ? never
                   : T extends { readonly required: true }
                     ? never
@@ -214,7 +218,7 @@ type InferSingleFlag<T extends FlagDefinitionValue> =
               >
           : T extends SingleType
             ? | InferSingleType<T>
-              | ([InferSingleType<T>] extends [boolean] ? never : undefined)
+              | (IsBooleanConstructor<T> extends true ? never : undefined)
             : never;
 
 export type InferFlags<T extends Record<string, any>> = Prettify<{
@@ -279,13 +283,60 @@ type IsSingleKey<T> = [AllKeys<T>] extends [never]
     ? false
     : true;
 
-type PresentValue<V> = [V] extends [boolean] ? true : Exclude<V, undefined>;
+type PresentValue<V> = Exclude<V, undefined>;
 
 type InactiveFlagValue<V> = [V] extends [boolean]
   ? false
   : [V] extends [readonly unknown[]]
     ? V
-    : undefined;
+    : [V] extends [number]
+      ? number
+      : undefined;
+
+type InferInactiveSingleFlag<T extends FlagDefinitionValue> =
+  IsTypeAny<T> extends true
+    ? any
+    : T extends { readonly type: infer Item; readonly multiple: true }
+      ? InferSingleType<Item>[]
+      : T extends CounterSchema | { readonly type: CounterSchema }
+        ? number
+        : InferFlagDefault<
+            T,
+            T extends { readonly type: infer Item }
+              ? IsBooleanConstructor<Item> extends true
+                ? false
+                : undefined
+              : IsBooleanConstructor<T> extends true
+                ? false
+                : undefined
+          >;
+
+type InferInactiveFlags<T extends Record<string, any>> = Prettify<{
+  -readonly [K in keyof T]: T[K] extends FlagDefinitionValue
+    ? InferInactiveSingleFlag<T[K]>
+    : never;
+}>;
+
+type MergeInactiveTuple<
+  Items extends readonly unknown[],
+  Acc = {},
+> = Items extends readonly [infer Head, ...infer Tail]
+  ? MergeInactiveTuple<
+      Tail,
+      MergeFlagsTypes<Acc, InferInactiveFlagsInput<Head>>
+    >
+  : Acc;
+
+type InferInactiveFlagsInput<F> =
+  F extends FlagsConstraintNode<infer Out>
+    ? InactiveFlags<Out>
+    : F extends FlagsGroupNode<infer Inner>
+      ? InferInactiveFlagsInput<Inner>
+      : F extends readonly unknown[]
+        ? MergeInactiveTuple<F>
+        : F extends Record<string, any>
+          ? InferInactiveFlags<F>
+          : {};
 
 type InactiveFlags<T> = {
   -readonly [K in AllKeys<T>]: InactiveFlagValue<PropType<T, K>>;
@@ -302,14 +353,7 @@ type RawBranches<Branches extends readonly unknown[]> = {
   readonly [I in keyof Branches]: InferFlagsInput<Branches[I]>;
 };
 
-type AllInactiveBranches<RawTuple extends readonly unknown[]> = InactiveFlags<
-  RawTuple[number]
->;
-
-type BranchConstituents<
-  RawTuple extends readonly unknown[],
-  Base = AllInactiveBranches<RawTuple>,
-> = {
+type BranchConstituents<RawTuple extends readonly unknown[], Base> = {
   readonly [I in keyof RawTuple]: MergeFlagsTypes<
     Base,
     ActiveBranchFlags<RawTuple[I]>
@@ -317,16 +361,16 @@ type BranchConstituents<
 }[number];
 
 type InferOneOfTuple<Branches extends readonly unknown[]> = SimplifyUnion<
-  BranchConstituents<RawBranches<Branches>>
+  BranchConstituents<RawBranches<Branches>, MergeInactiveTuple<Branches>>
 >;
 
 type InferExclusiveTuple<Branches extends readonly unknown[]> = SimplifyUnion<
-  | BranchConstituents<RawBranches<Branches>>
-  | AllInactiveBranches<RawBranches<Branches>>
+  | BranchConstituents<RawBranches<Branches>, MergeInactiveTuple<Branches>>
+  | MergeInactiveTuple<Branches>
 >;
 
 type InferTogether<F> = SimplifyUnion<
-  PresentFlags<InferFlagsInput<F>> | InactiveFlags<InferFlagsInput<F>>
+  PresentFlags<InferFlagsInput<F>> | InferInactiveFlagsInput<F>
 >;
 
 function isPlainConstraintOptions(value: unknown): value is ConstraintOptions {
@@ -339,7 +383,7 @@ function isPlainConstraintOptions(value: unknown): value is ConstraintOptions {
     return false;
   }
   const keys = Object.keys(value);
-  if (keys.length === 0 || keys.some((k) => k !== "message" && k !== "hints")) {
+  if (keys.some((k) => k !== "message" && k !== "hints")) {
     return false;
   }
   const rec = value as Record<string, unknown>;
@@ -692,7 +736,10 @@ export function compileFlagsInputs(
 
       const kind = node[FLAGS_NODE];
       const childSuppress =
-        suppressRequired || kind === "oneOf" || kind === "together";
+        suppressRequired ||
+        kind === "oneOf" ||
+        kind === "exclusive" ||
+        kind === "together";
 
       if (kind === "oneOf" || kind === "exclusive") {
         if (node.branches.length < 2) {
@@ -804,57 +851,20 @@ export function compileFlagsInputs(
 async function resolveTypedFlagValue(
   entry: CompiledFlagEntry,
   value: unknown,
+  strictArray = false,
 ): Promise<unknown> {
   switch (entry.kind) {
     case "boolean": {
-      if (typeof value === "boolean") {
-        return value;
-      }
-      if (typeof value === "string") {
-        const parsed = parseBooleanLiteral(value);
-        if (parsed !== undefined) {
-          return parsed;
-        }
-      }
-
-      throw new ValidationError(entry.target, value, [
-        { message: INVALID_BOOL_MSG },
-      ]);
+      return convertBoolean(value, entry.target);
     }
     case "counter": {
-      if (typeof value === "boolean") {
-        return value ? 1 : 0;
-      }
-      if (typeof value === "number") {
-        if (Number.isInteger(value) && value >= 0) {
-          return value;
-        }
-
-        throw new ValidationError(entry.target, value, [
-          { message: "expected a non-negative integer or boolean" },
-        ]);
-      }
-      if (typeof value === "string") {
-        const trimmed = value.trim();
-        const count = trimmed === "" ? Number.NaN : Number(trimmed);
-        if (Number.isInteger(count) && count >= 0) {
-          return count;
-        }
-        const parsedBool = parseBooleanLiteral(trimmed);
-        if (parsedBool !== undefined) {
-          return parsedBool ? 1 : 0;
-        }
-      }
-
-      throw new ValidationError(entry.target, value, [
-        { message: "expected a non-negative integer or boolean" },
-      ]);
+      return convertCounter(value, entry.target);
     }
     case "array": {
       if (Array.isArray(value)) {
         return convertItemList(entry.convert, entry.target, value, entry);
       }
-      if (typeof value === "string") {
+      if (!strictArray && typeof value === "string") {
         const delimiter = entry.delimiter ?? ",";
         const items =
           value.trim() === ""
@@ -865,7 +875,11 @@ async function resolveTypedFlagValue(
       }
 
       throw new ValidationError(entry.target, value, [
-        { message: "expected an array or string" },
+        {
+          message: strictArray
+            ? "expected an array"
+            : "expected an array or string",
+        },
       ]);
     }
     case "single": {
@@ -890,11 +904,13 @@ export async function resolveExplicitFlags(
 
   for (const entry of compiled.entries) {
     const { name, kind, target, convert } = entry;
-    const rawValue = rawFlags[name];
+    const rawValue = Object.hasOwn(rawFlags, name) ? rawFlags[name] : undefined;
 
     if (provided.has(name)) {
       if (rawValue === IMPLICIT_FLAG_VALUE) {
         flags[name] = evaluateDefault(entry.implicitValue);
+      } else if (kind === "boolean" || kind === "counter") {
+        flags[name] = rawValue;
       } else if (kind === "array") {
         const items = entry.delimiter
           ? (rawValue as string[]).flatMap((v) => v.split(entry.delimiter!))
@@ -917,6 +933,92 @@ export async function resolveExplicitFlags(
   }
 
   return { flags, provided };
+}
+
+function buildUnknownFlagHints(
+  unknownTokens: readonly string[],
+  knownFlagNames: readonly string[],
+): string[] {
+  const hints: string[] = [];
+  for (const token of unknownTokens) {
+    const bare = token.startsWith("--")
+      ? token.slice(2)
+      : token.startsWith("-")
+        ? token.slice(1)
+        : token;
+    if (bare.length <= 1) {
+      continue;
+    }
+    const suggestion = findClosest(kebabCase(bare), knownFlagNames, 3);
+    if (suggestion) {
+      hints.push(`a similar option exists: '${formatFlagName(suggestion)}'`);
+    }
+  }
+
+  return hints;
+}
+
+export async function resolveStructuredFlags(
+  compiled: CompiledFlags,
+  knownFlagNames: readonly string[],
+  inputFlags: Readonly<Record<string, unknown>> | undefined,
+  env: Readonly<Record<string, string | undefined>> = {},
+  strictFlags = true,
+  builtinKeys?: ReadonlySet<string>,
+): Promise<{
+  readonly state: FlagResolutionState;
+  readonly unknown: Record<string, unknown>;
+}> {
+  const flags: Record<string, any> = {};
+  const provided = new Set<string>();
+  const unknown: Record<string, unknown> = Object.create(null);
+
+  if (inputFlags) {
+    const unknownKeys: string[] = [];
+    for (const key of Object.keys(inputFlags)) {
+      const value = inputFlags[key];
+      if (value === undefined) {
+        continue;
+      }
+      if (!compiled.byName.has(key) && !builtinKeys?.has(key)) {
+        unknown[key] = value;
+        unknownKeys.push(key);
+      }
+    }
+    if (strictFlags && unknownKeys.length > 0) {
+      throw new UnknownFlagError(
+        unknownKeys,
+        buildUnknownFlagHints(unknownKeys, knownFlagNames),
+      );
+    }
+  }
+
+  for (const entry of compiled.entries) {
+    const { name, target } = entry;
+    if (
+      inputFlags &&
+      Object.hasOwn(inputFlags, name) &&
+      inputFlags[name] !== undefined
+    ) {
+      const rawValue = inputFlags[name];
+      provided.add(name);
+      if (rawValue === IMPLICIT_FLAG_VALUE) {
+        if (entry.implicitValue === undefined) {
+          throw new ValidationError(target, rawValue, [
+            { message: "option does not accept an implicit value" },
+          ]);
+        }
+        flags[name] = evaluateDefault(entry.implicitValue);
+      } else {
+        flags[name] = await resolveTypedFlagValue(entry, rawValue, true);
+      }
+    } else if (entry.env && env[entry.env]) {
+      provided.add(name);
+      flags[name] = await resolveTypedFlagValue(entry, env[entry.env]);
+    }
+  }
+
+  return { state: { flags, provided }, unknown };
 }
 
 export async function applyResolvedFlags(
@@ -1018,6 +1120,7 @@ export function validateParsedFlags(
   knownFlagNames: readonly string[],
   parsed: {
     readonly unknown: Readonly<Record<string, unknown>>;
+    readonly unknownFlags?: readonly string[];
     readonly missingValueFlags: readonly string[];
     readonly missingValueCandidates?: Readonly<Record<string, string>>;
     readonly invalidValues: readonly InvalidFlagValue[];
@@ -1029,7 +1132,8 @@ export function validateParsedFlags(
     for (const flag of parsed.missingValueFlags) {
       const candidate = parsed.missingValueCandidates?.[flag];
       if (candidate) {
-        const target = compiled.byName.get(flag)!.target;
+        const target =
+          compiled.byName.get(flag)?.target ?? formatFlagName(flag);
         hints.push(
           `if '${candidate}' is intended as the value, pass it as '${target}=${candidate}'`,
         );
@@ -1043,28 +1147,23 @@ export function validateParsedFlags(
   }
 
   if (strictFlags) {
-    const unknownKeys = Object.keys(parsed.unknown);
-    if (unknownKeys.length > 0) {
-      const hints: string[] = [];
-      for (const unknown of unknownKeys) {
-        if (unknown.length <= 1) {
-          continue;
-        }
-        const suggestion = findClosest(kebabCase(unknown), knownFlagNames, 3);
-        if (suggestion) {
-          hints.push(
-            `a similar option exists: '${formatFlagName(suggestion)}'`,
-          );
-        }
-      }
-
-      throw new UnknownFlagError(unknownKeys, hints);
+    const unknownTokens =
+      parsed.unknownFlags && parsed.unknownFlags.length > 0
+        ? parsed.unknownFlags
+        : Object.keys(parsed.unknown);
+    if (unknownTokens.length > 0) {
+      throw new UnknownFlagError(
+        unknownTokens,
+        buildUnknownFlagHints(unknownTokens, knownFlagNames),
+      );
     }
   }
 
   const firstInvalid = parsed.invalidValues[0];
   if (firstInvalid) {
-    const target = compiled.byName.get(firstInvalid.flag)!.target;
+    const target =
+      compiled.byName.get(firstInvalid.flag)?.target ??
+      formatFlagName(firstInvalid.flag);
 
     throw new ValidationError(target, firstInvalid.value, [
       { message: firstInvalid.message },

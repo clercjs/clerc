@@ -5,6 +5,7 @@ import { camelCase, kebabCase } from "./utils";
 export const DOUBLE_DASH = "--";
 export const IMPLICIT_FLAG_VALUE = Symbol("clerc.implicitFlagValue");
 export const INVALID_BOOL_MSG = "expected a boolean ('true' or 'false')";
+export const INVALID_COUNTER_MSG = "expected a non-negative integer or boolean";
 
 export type RawInputType = string | boolean;
 
@@ -39,6 +40,7 @@ export type StopParsingOption =
 
 export interface ArgvParserOptions {
   readonly stopParsing?: StopParsingOption;
+  readonly scanIgnore?: readonly string[];
 }
 
 export type FlagValues = Record<
@@ -53,6 +55,7 @@ export interface ArgvParseResult {
   readonly stoppedEarly: boolean;
   readonly flags: FlagValues;
   readonly unknown: Readonly<Record<string, RawInputType>>;
+  readonly unknownFlags: readonly string[];
   readonly provided: readonly string[];
   readonly missingValueFlags: readonly string[];
   readonly missingValueCandidates: Readonly<Record<string, string>>;
@@ -86,7 +89,6 @@ interface LookupTables {
   readonly byName: Record<string, CompiledFlag>;
   readonly byShortCode: (CompiledFlag | undefined)[] | undefined;
   readonly byShortExtra: Record<string, CompiledFlag> | undefined;
-  readonly hasDigitShort: boolean;
 }
 
 const CHAR_DASH = 45; // '-'
@@ -96,8 +98,6 @@ const CHAR_O = 111; // 'o'
 
 const isLetter = (c: number): boolean =>
   (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
-
-const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 
 const isValueKind = (kind: FlagKind): boolean =>
   kind === "single" || kind === "array";
@@ -121,6 +121,18 @@ export function parseBooleanLiteral(raw: string): boolean | undefined {
   const lower = raw.toLowerCase();
 
   return lower === "true" ? true : lower === "false" ? false : undefined;
+}
+
+export function parseCounterLiteral(raw: string): number | boolean | undefined {
+  const trimmed = raw.trim();
+  if (trimmed !== "") {
+    const num = Number(trimmed);
+    if (Number.isInteger(num) && num >= 0) {
+      return num;
+    }
+  }
+
+  return parseBooleanLiteral(trimmed);
 }
 
 function registerAlias(
@@ -159,7 +171,6 @@ function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
   const byName: Record<string, CompiledFlag> = Object.create(null);
   let byShortCode: (CompiledFlag | undefined)[] | undefined;
   let byShortExtra: Record<string, CompiledFlag> | undefined;
-  let hasDigitShort = false;
 
   for (const spec of specs) {
     const { key, kind, short } = spec;
@@ -175,7 +186,7 @@ function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
     }
     if (
       hasReservedChar(key) ||
-      (short !== undefined && hasReservedChar(short))
+      (short !== undefined && (hasReservedChar(short) || short === "-"))
     ) {
       throw new InvalidSchemaError(
         `Flag "${key}" contains reserved characters.`,
@@ -209,9 +220,6 @@ function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
 
     if (short !== undefined) {
       const code = short.charCodeAt(0);
-      if (isDigit(code)) {
-        hasDigitShort = true;
-      }
       if (code < 128) {
         // eslint-disable-next-line unicorn/no-new-array -- Fixed-size ASCII lookup table avoids Array.from iterator overhead
         byShortCode ??= new Array<CompiledFlag | undefined>(128);
@@ -229,20 +237,20 @@ function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
     }
   }
 
-  return { byName, byShortCode, byShortExtra, hasDigitShort };
+  return { byName, byShortCode, byShortExtra };
 }
 
 export function createArgvParser(
   specs: Iterable<ArgvFlagSpec>,
   options: ArgvParserOptions = {},
 ): ArgvParser {
-  const { stopParsing } = options;
+  const { stopParsing, scanIgnore } = options;
   const stopAtFirstPositional = stopParsing === "first-positional";
   const stopAtUnknownFlag = stopParsing === "unknown-flag";
   const stopPredicate =
     typeof stopParsing === "function" ? stopParsing : undefined;
-  const { byName, byShortCode, byShortExtra, hasDigitShort } =
-    buildLookupTables(specs);
+  const scanSkip = scanIgnore?.length ? new Set(scanIgnore) : undefined;
+  const { byName, byShortCode, byShortExtra } = buildLookupTables(specs);
 
   function isKnownShortToken(token: string): boolean {
     for (let j = 1; j < token.length; j++) {
@@ -251,7 +259,10 @@ export function createArgvParser(
       if (flag === undefined) {
         return false;
       }
-      if (isValueKind(flag.kind)) {
+      if (
+        isValueKind(flag.kind) ||
+        (j + 1 < token.length && token.charCodeAt(j + 1) === CHAR_EQ)
+      ) {
         return true;
       }
     }
@@ -259,9 +270,11 @@ export function createArgvParser(
     return true;
   }
 
-  const isShortStart = (code: number): boolean =>
+  const isShortStart = (code: number, ch: string): boolean =>
     isLetter(code) ||
-    (hasDigitShort && isDigit(code) && byShortCode![code] !== undefined);
+    (code < 128
+      ? byShortCode?.[code] !== undefined
+      : byShortExtra?.[ch] !== undefined);
 
   function resolveLongFlag(
     name: string,
@@ -290,16 +303,17 @@ export function createArgvParser(
     }
     const c1 = next.charCodeAt(1);
 
-    return c1 !== CHAR_DASH && !isShortStart(c1);
+    return c1 !== CHAR_DASH && !isShortStart(c1, next[1]);
   }
 
   function parse(args: readonly string[]): ArgvParseResult {
-    const flags: FlagValues = {};
+    const flags: FlagValues = Object.create(null);
     const provided: string[] = [];
     const positionals: string[] = [];
-    const unknown: Record<string, RawInputType> = {};
+    const unknown: Record<string, RawInputType> = Object.create(null);
+    const unknownFlags: string[] = [];
     const missingValueFlags: string[] = [];
-    const missingValueCandidates: Record<string, string> = {};
+    const missingValueCandidates: Record<string, string> = Object.create(null);
     const invalidValues: InvalidFlagValue[] = [];
     let doubleDash: readonly string[] = [];
     let hasDoubleDash = false;
@@ -333,6 +347,50 @@ export function createArgvParser(
         provided.push(key);
       }
       flags[key] = val;
+    }
+
+    function applyBooleanOrCounter(
+      key: string,
+      kind: "boolean" | "counter",
+      negated: boolean,
+      rawValue: string | undefined,
+    ): void {
+      if (kind === "boolean") {
+        const parsed =
+          rawValue === undefined ? true : parseBooleanLiteral(rawValue);
+        if (parsed === undefined) {
+          invalidValues.push({
+            flag: key,
+            value: rawValue!,
+            message: INVALID_BOOL_MSG,
+          });
+        } else {
+          setFlag(key, negated ? !parsed : parsed);
+        }
+
+        return;
+      }
+
+      if (rawValue === undefined) {
+        setFlag(key, ((flags[key] as number | undefined) ?? 0) + 1);
+
+        return;
+      }
+
+      const parsed = parseCounterLiteral(rawValue);
+      if (parsed === undefined) {
+        invalidValues.push({
+          flag: key,
+          value: rawValue,
+          message: INVALID_COUNTER_MSG,
+        });
+      } else if (typeof parsed === "number") {
+        setFlag(key, parsed);
+      } else if (parsed) {
+        setFlag(key, ((flags[key] as number | undefined) ?? 0) + 1);
+      } else {
+        setFlag(key, 0);
+      }
     }
 
     function assignValue(
@@ -389,6 +447,11 @@ export function createArgvParser(
 
               break;
             }
+            const rawFlag =
+              eq === -1 || name.length === 0 ? current : current.slice(0, eq);
+            if (!unknownFlags.includes(rawFlag)) {
+              unknownFlags.push(rawFlag);
+            }
             unknown[camelCase(name)] = eq === -1 ? true : current.slice(eq + 1);
 
             continue;
@@ -406,24 +469,12 @@ export function createArgvParser(
           } = resolved;
 
           if (kind === "boolean" || kind === "counter") {
-            const parsed =
-              eq === -1 ? true : parseBooleanLiteral(current.slice(eq + 1));
-            if (parsed === undefined) {
-              invalidValues.push({
-                flag: key,
-                value: current.slice(eq + 1),
-                message: INVALID_BOOL_MSG,
-              });
-            } else if (kind === "boolean") {
-              setFlag(key, negated ? !parsed : parsed);
-            } else {
-              const prev = flags[key] as number | undefined;
-              if (prev === undefined) {
-                setFlag(key, parsed ? 1 : 0);
-              } else if (parsed) {
-                flags[key] = prev + 1;
-              }
-            }
+            applyBooleanOrCounter(
+              key,
+              kind,
+              negated,
+              eq === -1 ? undefined : current.slice(eq + 1),
+            );
           } else if (eq === -1 && optionalValue) {
             setFlag(key, IMPLICIT_FLAG_VALUE);
           } else {
@@ -440,17 +491,26 @@ export function createArgvParser(
           continue;
         }
 
-        if (isShortStart(c1)) {
-          if (stopAtUnknownFlag || stopPredicate !== undefined) {
-            const known = isKnownShortToken(current);
-            if (
-              (!known && stopAtUnknownFlag) ||
-              shouldStop(known ? "known-flag" : "unknown-flag", current, i)
-            ) {
-              stopAt(i);
+        if (isShortStart(c1, current[1])) {
+          const known = isKnownShortToken(current);
+          if (
+            (!known && stopAtUnknownFlag) ||
+            shouldStop(known ? "known-flag" : "unknown-flag", current, i)
+          ) {
+            stopAt(i);
 
-              break;
+            break;
+          }
+          if (!known) {
+            const eq = current.indexOf("=", 1);
+            const rawFlag = eq === -1 ? current : current.slice(0, eq);
+            const rawName = rawFlag.slice(1);
+            if (!unknownFlags.includes(rawFlag)) {
+              unknownFlags.push(rawFlag);
             }
+            unknown[rawName] = eq === -1 ? true : current.slice(eq + 1);
+
+            continue;
           }
 
           for (let j = 1; j < curLen; j++) {
@@ -458,16 +518,17 @@ export function createArgvParser(
             const flag =
               code < 128 ? byShortCode?.[code] : byShortExtra?.[current[j]];
             if (flag === undefined) {
-              unknown[current[j]] = true;
-
-              continue;
+              break;
             }
 
             const { key, kind, optionalValue } = flag;
-            if (kind === "boolean") {
-              setFlag(key, true);
-            } else if (kind === "counter") {
-              setFlag(key, ((flags[key] as number | undefined) ?? 0) + 1);
+            if (kind === "boolean" || kind === "counter") {
+              if (j + 1 < curLen && current.charCodeAt(j + 1) === CHAR_EQ) {
+                applyBooleanOrCounter(key, kind, false, current.slice(j + 2));
+
+                break;
+              }
+              applyBooleanOrCounter(key, kind, false, undefined);
             } else {
               if (j + 1 >= curLen && optionalValue) {
                 setFlag(key, IMPLICIT_FLAG_VALUE);
@@ -508,6 +569,7 @@ export function createArgvParser(
       stoppedEarly,
       flags,
       unknown,
+      unknownFlags,
       provided,
       missingValueFlags,
       missingValueCandidates,
@@ -540,7 +602,7 @@ export function createArgvParser(
           const eq = current.indexOf("=", 2);
           const name = eq === -1 ? current.slice(2) : current.slice(2, eq);
           const resolved = resolveLongFlag(name);
-          if (!resolved) {
+          if (!resolved || scanSkip?.has(resolved.flag.key)) {
             return { stoppedAt: i };
           }
 
@@ -557,18 +619,21 @@ export function createArgvParser(
           continue;
         }
 
-        if (isShortStart(c1)) {
+        if (isShortStart(c1, current[1])) {
           let takesNext = false;
           for (let j = 1; j < curLen; j++) {
             const code = current.charCodeAt(j);
             const flag =
               code < 128 ? byShortCode?.[code] : byShortExtra?.[current[j]];
-            if (flag === undefined) {
+            if (flag === undefined || scanSkip?.has(flag.key)) {
               return { stoppedAt: i };
             }
             if (isValueKind(flag.kind)) {
               takesNext = j === curLen - 1 && !flag.optionalValue;
 
+              break;
+            }
+            if (j + 1 < curLen && current.charCodeAt(j + 1) === CHAR_EQ) {
               break;
             }
           }

@@ -1,4 +1,10 @@
 import { InvalidSchemaError, ValidationError } from "./errors";
+import {
+  INVALID_BOOL_MSG,
+  INVALID_COUNTER_MSG,
+  parseBooleanLiteral,
+  parseCounterLiteral,
+} from "./parser";
 import { findClosest } from "./suggest";
 import type { IsAny } from "./utils";
 import { plural } from "./utils";
@@ -119,7 +125,7 @@ const convertNumber: TypeConverter = (raw, target) => {
       : typeof raw === "string"
         ? parseNumber(raw)
         : Number.NaN;
-  if (Number.isNaN(num)) {
+  if (!Number.isFinite(num)) {
     throw new ValidationError(target, raw, [
       { message: "expected a valid number" },
     ]);
@@ -127,6 +133,37 @@ const convertNumber: TypeConverter = (raw, target) => {
 
   return num;
 };
+
+export function convertBoolean(raw: unknown, target: string): boolean {
+  if (typeof raw === "boolean") {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    const parsed = parseBooleanLiteral(raw);
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+
+  throw new ValidationError(target, raw, [{ message: INVALID_BOOL_MSG }]);
+}
+
+export function convertCounter(raw: unknown, target: string): number {
+  if (typeof raw === "boolean") {
+    return raw ? 1 : 0;
+  }
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    const parsed = parseCounterLiteral(raw);
+    if (parsed !== undefined) {
+      return typeof parsed === "number" ? parsed : parsed ? 1 : 0;
+    }
+  }
+
+  throw new ValidationError(target, raw, [{ message: INVALID_COUNTER_MSG }]);
+}
 
 const stringJsonSchema = (): Record<string, unknown> => ({ type: "string" });
 
@@ -137,9 +174,13 @@ function readStandardJsonSchema(
   if (!input) {
     return stringJsonSchema();
   }
-  const { $schema: _, ...rest } = input({ target: "draft-2020-12" });
+  try {
+    const { $schema: _, ...rest } = input({ target: "draft-2020-12" });
 
-  return rest;
+    return rest;
+  } catch {
+    return stringJsonSchema();
+  }
 }
 
 const createSchemaConverter =
@@ -188,6 +229,7 @@ function describeSingle(type: SingleType): TypeDescriptor {
     return {
       kind: "boolean",
       display: "boolean",
+      convert: convertBoolean,
       toJsonSchema: () => ({ type: "boolean" }),
     };
   }
@@ -219,6 +261,7 @@ function describeSingle(type: SingleType): TypeDescriptor {
       ? {
           kind: "counter",
           display,
+          convert: createSchemaConverter(type),
           toJsonSchema: () => readStandardJsonSchema(type),
         }
       : {
@@ -361,7 +404,7 @@ function createNumericSchema(
           : typeof raw === "string"
             ? parseNumber(raw)
             : Number.NaN;
-      if (kind === "integer" ? !Number.isInteger(num) : Number.isNaN(num)) {
+      if (kind === "integer" ? !Number.isInteger(num) : !Number.isFinite(num)) {
         return fail(`expected ${noun}`);
       }
       if (min !== undefined && num < min) {

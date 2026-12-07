@@ -233,9 +233,13 @@ function renderExampleLines(
       lines.push("");
     }
     if (example.description) {
-      lines.push(`  ${theme.muted(`# ${example.description}`)}`);
+      for (const descLine of example.description.split("\n")) {
+        lines.push(`  ${theme.muted(`# ${descLine}`)}`);
+      }
     }
-    lines.push(`  ${highlightExampleCommand(example.command, theme)}`);
+    for (const cmdLine of example.command.split("\n")) {
+      lines.push(`  ${highlightExampleCommand(cmdLine, theme)}`);
+    }
   }
 
   return lines;
@@ -349,7 +353,13 @@ export const defaultHelpSections: HelpSectionRenderers = {
       Math.min(ctx.columns, MAX_READABLE_WIDTH) - 2,
     );
     const lines = doc.notes.flatMap((note) =>
-      wrapLine(note, noteWidth).map((line) => `  ${ctx.theme.muted(line)}`),
+      note
+        .split("\n")
+        .flatMap((paragraph) =>
+          wrapLine(paragraph, noteWidth).map(
+            (line) => `  ${ctx.theme.muted(line)}`,
+          ),
+        ),
     );
 
     return ctx.section("Notes", lines);

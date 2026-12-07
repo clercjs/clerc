@@ -1,4 +1,5 @@
 import type { CheckInput } from "./check";
+import { InvalidSchemaError } from "./errors";
 import type {
   FlagsInput,
   InferFlagsInput,
@@ -135,14 +136,22 @@ export function expandMiddlewares(
   list: readonly Middleware<any, any>[],
   seen = new Set<Middleware<any, any>>(),
   out: Middleware<any, any>[] = [],
+  visiting = new Set<Middleware<any, any>>(),
 ): Middleware<any, any>[] {
   for (const mw of list) {
     if (seen.has(mw)) {
       continue;
     }
-    if (mw.use && mw.use.length > 0) {
-      expandMiddlewares(mw.use, seen, out);
+    if (visiting.has(mw)) {
+      throw new InvalidSchemaError(
+        "Cyclic middleware dependency detected in 'use'.",
+      );
     }
+    visiting.add(mw);
+    if (mw.use && mw.use.length > 0) {
+      expandMiddlewares(mw.use, seen, out, visiting);
+    }
+    visiting.delete(mw);
     if (!seen.has(mw)) {
       seen.add(mw);
       out.push(mw);

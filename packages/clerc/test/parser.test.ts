@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { InvalidSchemaError } from "../src";
+import { InvalidSchemaError, kebabCase } from "../src";
 import { IMPLICIT_FLAG_VALUE, createArgvParser } from "../src/parser";
 
 describe("core argv parser & scanner", () => {
@@ -295,5 +295,79 @@ describe("core argv parser & scanner", () => {
       positionals: ["arg1"],
     });
     expect(digitFlagParser.parse(["--no-2fa"]).flags["2fa"]).toBeFalsy();
+  });
+
+  it("protects prototype keys, parses counter/short = values, isolates invalid clusters, and supports punctuation/non-ASCII shorts", () => {
+    const protoParser = createArgvParser([
+      { key: "toString", kind: "single" },
+      { key: "constructor", kind: "array" },
+      { key: "valueOf", kind: "counter" },
+    ]);
+
+    const protoRes = protoParser.parse([
+      "--__proto__",
+      "--toString",
+      "ok",
+      "--constructor",
+      "a",
+      "--constructor",
+      "b",
+      "--valueOf",
+      "--valueOf",
+    ]);
+
+    expect(protoRes.unknownFlags).toEqual(["--__proto__"]);
+    expect(Object.hasOwn(protoRes.unknown, "__proto__")).toBeTruthy();
+    expect(protoRes.flags.toString).toBe("ok");
+    expect(protoRes.flags.constructor).toEqual(["a", "b"]);
+    expect(protoRes.flags.valueOf).toBe(2);
+
+    const counterParser = createArgvParser([
+      { key: "verbose", kind: "counter", short: "v" },
+      { key: "bool", kind: "boolean", short: "b" },
+      { key: "foo", kind: "boolean", short: "f" },
+      { key: "all", kind: "boolean", short: "a" },
+      { key: "help", kind: "boolean", short: "h" },
+      { key: "ask", kind: "boolean", short: "?" },
+      { key: "accent", kind: "boolean", short: "é" },
+    ]);
+
+    expect(counterParser.parse(["--verbose=3"]).flags.verbose).toBe(3);
+    expect(counterParser.parse(["-vv", "--verbose=false"]).flags.verbose).toBe(
+      0,
+    );
+    expect(counterParser.parse(["-vv", "--verbose=0"]).flags.verbose).toBe(0);
+    expect(counterParser.parse(["-v=2"]).flags.verbose).toBe(2);
+    expect(counterParser.parse(["-vv=false"]).flags.verbose).toBe(0);
+    expect(counterParser.parse(["--verbose=-1"]).invalidValues).toHaveLength(1);
+    expect(counterParser.parse(["-b=false"])).toMatchObject({
+      flags: { bool: false },
+      unknown: {},
+    });
+    expect(counterParser.parse(["-b=bad"]).invalidValues).toHaveLength(1);
+
+    // Invalid short cluster does not activate known short flags inside it
+    const clusterRes = counterParser.parse(["-host"]);
+
+    expect(clusterRes.flags.help).toBeUndefined();
+    expect(clusterRes.unknownFlags).toEqual(["-host"]);
+
+    // Non-ASCII and punctuation short flags work; short "-" is rejected
+    expect(counterParser.parse(["-?", "-é"]).flags).toEqual({
+      ask: true,
+      accent: true,
+    });
+    expect(() =>
+      createArgvParser([{ key: "dash", kind: "boolean", short: "-" }]),
+    ).toThrow(InvalidSchemaError);
+
+    // kebabCase never emits leading hyphens and raw unknown flag tokens are preserved
+    expect(kebabCase("Verbose")).toBe("verbose");
+    expect(kebabCase("V")).toBe("v");
+    expect(kebabCase("HTTPS")).toBe("h-t-t-p-s");
+    expect(kebabCase("apiURL")).toBe("api-u-r-l");
+    expect(
+      counterParser.parse(["--FOO", "---", "--=bar"]).unknownFlags,
+    ).toEqual(["--FOO", "---", "--=bar"]);
   });
 });

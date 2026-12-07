@@ -199,6 +199,10 @@ export interface CliContext<
     argv: readonly string[],
     options?: RunOptions,
   ) => Promise<RunResult>;
+  readonly invoke: (
+    input: InvokeInput,
+    options?: RunOptions,
+  ) => Promise<RunResult>;
   readonly exit: (code?: number) => never;
   readonly command?: Command;
   readonly commandPath: readonly string[];
@@ -243,6 +247,28 @@ export type ErrorHandler<
   error: unknown,
   ctx: CliContext<TFlags, TState>,
 ) => boolean | void | Promise<boolean | void>;
+
+export interface InvokeInput {
+  /**
+   * Canonical command path segments (`[]` for the root command).
+   */
+  readonly commandPath: readonly string[];
+  /**
+   * Positional argument values keyed by camelCase argument name (covers both
+   * main and post-`--` arguments declared in the command signature).
+   */
+  readonly args?: Readonly<Record<string, unknown>>;
+  /**
+   * Flag values keyed by camelCase flag name, validated directly without
+   * `argv[]` string round-tripping. Pass `IMPLICIT_FLAG_VALUE` for an
+   * optional-value flag invoked without an explicit value.
+   */
+  readonly flags?: Readonly<Record<string, unknown>>;
+  /**
+   * Raw passthrough tokens exposed on `ctx.raw.doubleDash`.
+   */
+  readonly doubleDash?: readonly string[];
+}
 
 export interface RunOptions {
   readonly terminal?: Terminal;
