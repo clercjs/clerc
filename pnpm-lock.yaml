@@ -401,6 +401,9 @@ importers:
         specifier: catalog:mcp
         version: 4.6.7
     devDependencies:
+      '@clerc/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
       '@modelcontextprotocol/client':
         specifier: catalog:dev
         version: 2.4.0

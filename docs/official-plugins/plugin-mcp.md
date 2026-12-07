@@ -4,7 +4,7 @@ title: "@clerc/plugin-mcp"
 
 # @clerc/plugin-mcp
 
-Exposes any Clerc CLI as a **Model Context Protocol (MCP)** server over stdio or Streamable HTTP. Every runnable command becomes a typed MCP tool that AI clients (Claude Code, Cursor, Claude Desktop, etc.) can invoke through your full CLI parser, validation, and middleware pipeline.
+Expose your Clerc CLI as a Model Context Protocol (MCP) server over stdio or Streamable HTTP. Every runnable command becomes a typed MCP tool that AI clients (Claude Code, Cursor, Claude Desktop, etc.) invoke through your CLI parser, validation, and middleware pipeline.
 
 ## Installation
 
@@ -38,6 +38,7 @@ const deploy = command("deploy <env>", {
   },
   flags: {
     dryRun: { type: Boolean, description: "Preview without deploying" },
+    token: { type: String, meta: { mcp: { enabled: false } } },
   },
   meta: {
     mcp: {
@@ -69,7 +70,7 @@ const app = cli({
 await app.runMain();
 ```
 
-Run `acme mcp` to start over stdio, or print a ready-to-paste client configuration with `acme mcp --print-config`:
+Run `acme mcp` to serve over stdio, or `acme mcp --print-config` to print a ready-to-paste client configuration:
 
 ```json
 {
@@ -82,7 +83,9 @@ Run `acme mcp` to start over stdio, or print a ready-to-paste client configurati
 }
 ```
 
-### CLI Flags on `mcp`
+## CLI Flags
+
+The `mcp` subcommand accepts these runtime flags:
 
 | Flag             | Type      | Default | Description                                                    |
 | ---------------- | --------- | ------- | -------------------------------------------------------------- |
@@ -104,14 +107,14 @@ Run `acme mcp` to start over stdio, or print a ready-to-paste client configurati
 | `execute`      | `"spawn" \| "inline" \| Runner`                                 | `"spawn"`                               | Execution mode: child process (`"spawn"`), in-process (`"inline"`), or a custom `Runner` function. |
 | `bin`          | `readonly string[]`                                             | Current runtime, `execArgv`, and script | Command used to launch the CLI when `execute` is `"spawn"` and by `--print-config`.                |
 | `env`          | `Readonly<Record<string, string>>`                              | `{}`                                    | Extra environment variables merged into spawned child processes (`CLERC_MCP=1`, `NO_COLOR=1`).     |
-| `maxOutput`    | `number`                                                        | `50_000`                                | Maximum number of characters returned per tool call before truncation.                             |
+| `maxOutput`    | `number`                                                        | `50_000`                                | Maximum characters returned per tool call before truncation.                                       |
 | `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                       | Hook receiving the underlying `McpServer` and `CliModel` to register prompts, resources, or tools. |
 
-## `meta.mcp` Annotations and Field Overrides
+## `meta.mcp` Reference
 
-Importing `@clerc/plugin-mcp` augments `CommandCustomMeta`, `FlagCustomMeta`, and `ArgCustomMeta` with typed `meta.mcp` options. Built-in commands and `hidden: true` commands stay hidden unless `meta.mcp.enabled: true` is set.
+Importing `@clerc/plugin-mcp` augments `CommandCustomMeta`, `FlagCustomMeta`, and `ArgCustomMeta`. Built-in commands and `hidden: true` commands stay hidden unless `meta.mcp.enabled: true` is set.
 
-### Command Options (`CommandCustomMeta.mcp`)
+### Command (`CommandCustomMeta.mcp`)
 
 | Field         | Type                      | Description                                                            |
 | ------------- | ------------------------- | ---------------------------------------------------------------------- |
@@ -124,44 +127,9 @@ Importing `@clerc/plugin-mcp` augments `CommandCustomMeta`, `FlagCustomMeta`, an
 | `openWorld`   | `boolean`                 | Sets MCP `annotations.openWorldHint`.                                  |
 | `meta`        | `Record<string, unknown>` | Custom `_meta` payload attached to the registered MCP tool.            |
 
-### Flag and Argument Options (`FlagCustomMeta.mcp` / `ArgCustomMeta.mcp`)
+### Flags & Arguments (`FlagCustomMeta.mcp` / `ArgCustomMeta.mcp`)
 
 | Field     | Type      | Description                                                |
 | --------- | --------- | ---------------------------------------------------------- |
 | `enabled` | `boolean` | Set `false` to omit the flag or argument from tool inputs. |
 | `schema`  | `ZodType` | Provide a custom Zod schema for the MCP tool field.        |
-
-```ts no-twoslash
-import { mcp } from "@clerc/plugin-mcp";
-import { cli, command } from "clerc";
-import * as z from "zod";
-
-const deploy = command("deploy <env>", {
-  description: "Deploy application",
-  args: {
-    env: {
-      meta: { mcp: { schema: z.enum(["staging", "production"]) } },
-    },
-  },
-  flags: {
-    token: {
-      type: String,
-      meta: { mcp: { enabled: false } },
-    },
-  },
-  meta: {
-    mcp: {
-      name: "deploy_app",
-      description: "Deploy the app after building it.",
-      destructive: true,
-    },
-  },
-  run() {},
-});
-
-const app = cli({
-  name: "acme",
-  version: "2.0.0",
-  commands: [deploy, mcp()],
-});
-```

@@ -7,7 +7,7 @@
     "Ray <i@mk1.io> (https://github.com/so1ve)"
   ],
   "type": "module",
-  "description": "Expose any Clerc CLI as a Model Context Protocol (MCP) server.",
+  "description": "Expose any Clerc CLI as a Model Context Protocol (MCP) server",
   "keywords": [
     "ai",
     "clerc",
@@ -47,6 +47,7 @@
     "zod": "catalog:mcp"
   },
   "devDependencies": {
+    "@clerc/test-utils": "workspace:*",
     "@modelcontextprotocol/client": "catalog:dev",
     "clerc": "workspace:*"
   },

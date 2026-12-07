@@ -4,7 +4,7 @@ title: "@clerc/plugin-mcp"
 
 # @clerc/plugin-mcp
 
-将任意 Clerc CLI 暴露为 **Model Context Protocol (MCP)** 服务器，支持 stdio 与 Streamable HTTP 传输。所有可执行命令都会转为带类型校验的 MCP 工具，让 Claude Code、Cursor、Claude Desktop 等 AI 客户端通过完整的 CLI 解析、校验与中间件链路直接调用。
+将你的 Clerc CLI 暴露为 Model Context Protocol（MCP）服务器，支持 stdio 与 Streamable HTTP 传输。所有可执行命令都会转为带类型校验的 MCP 工具，让 Claude Code、Cursor、Claude Desktop 等 AI 客户端通过完整的 CLI 解析、校验与中间件链路调用。
 
 ## 安装
 
@@ -38,6 +38,7 @@ const deploy = command("deploy <env>", {
   },
   flags: {
     dryRun: { type: Boolean, description: "仅预览不实际发布" },
+    token: { type: String, meta: { mcp: { enabled: false } } },
   },
   meta: {
     mcp: {
@@ -69,7 +70,7 @@ const app = cli({
 await app.runMain();
 ```
 
-运行 `acme mcp` 即可启动 stdio 服务；运行 `acme mcp --print-config` 可直接输出客户端配置 JSON：
+运行 `acme mcp` 启动 stdio 服务；运行 `acme mcp --print-config` 直接输出客户端配置 JSON：
 
 ```json
 {
@@ -82,7 +83,9 @@ await app.runMain();
 }
 ```
 
-### `mcp` 子命令选项
+## 子命令选项
+
+`mcp` 子命令支持以下运行时选项：
 
 | 选项             | 类型      | 默认值  | 说明                                                          |
 | ---------------- | --------- | ------- | ------------------------------------------------------------- |
@@ -107,11 +110,11 @@ await app.runMain();
 | `maxOutput`    | `number`                                                        | `50_000`                          | 每次工具调用返回的最大字符数，超出时自动截断。                                      |
 | `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                 | 接收底层 `McpServer` 与 `CliModel`，用于注册额外的工具、资源或提示词。              |
 
-## `meta.mcp` 注解与字段定制
+## `meta.mcp` 元数据
 
-引入 `@clerc/plugin-mcp` 后会自动为 `CommandCustomMeta`、`FlagCustomMeta` 与 `ArgCustomMeta` 扩展强类型的 `meta.mcp` 配置。内置命令与 `hidden: true` 的命令默认不暴露，除非显式设置 `meta.mcp.enabled: true`。
+引入 `@clerc/plugin-mcp` 会自动为 `CommandCustomMeta`、`FlagCustomMeta` 与 `ArgCustomMeta` 扩展强类型配置。内置命令与 `hidden: true` 的命令默认不暴露，除非显式设置 `meta.mcp.enabled: true`。
 
-### 命令配置（`CommandCustomMeta.mcp`）
+### 命令（`CommandCustomMeta.mcp`）
 
 | 字段          | 类型                      | 说明                                                        |
 | ------------- | ------------------------- | ----------------------------------------------------------- |
@@ -124,44 +127,9 @@ await app.runMain();
 | `openWorld`   | `boolean`                 | 对应 MCP `annotations.openWorldHint`。                      |
 | `meta`        | `Record<string, unknown>` | 透传到已注册 MCP 工具的 `_meta` 字段。                      |
 
-### 选项与参数配置（`FlagCustomMeta.mcp` / `ArgCustomMeta.mcp`）
+### 选项与参数（`FlagCustomMeta.mcp` / `ArgCustomMeta.mcp`）
 
 | 字段      | 类型      | 说明                                          |
 | --------- | --------- | --------------------------------------------- |
 | `enabled` | `boolean` | 设为 `false` 将该选项或参数从工具输入中隐藏。 |
 | `schema`  | `ZodType` | 为该字段指定自定义 Zod Schema。               |
-
-```ts no-twoslash
-import { mcp } from "@clerc/plugin-mcp";
-import { cli, command } from "clerc";
-import * as z from "zod";
-
-const deploy = command("deploy <env>", {
-  description: "部署应用",
-  args: {
-    env: {
-      meta: { mcp: { schema: z.enum(["staging", "production"]) } },
-    },
-  },
-  flags: {
-    token: {
-      type: String,
-      meta: { mcp: { enabled: false } },
-    },
-  },
-  meta: {
-    mcp: {
-      name: "deploy_app",
-      description: "在构建完成后部署应用。",
-      destructive: true,
-    },
-  },
-  run() {},
-});
-
-const app = cli({
-  name: "acme",
-  version: "2.0.0",
-  commands: [deploy, mcp()],
-});
-```

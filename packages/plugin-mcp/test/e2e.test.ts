@@ -2,10 +2,10 @@ import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:net";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -16,7 +16,10 @@ import {
 } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, it } from "vitest";
 
-import { fixture, loader, textOf } from "./utils";
+const fixture = fileURLToPath(new URL("./fixtures/cli.ts", import.meta.url));
+const loader = new URL("./fixtures/loader.ts", import.meta.url).href;
+const textOf = ({ content }: CallToolResult): string =>
+  content.map((block) => (block.type === "text" ? block.text : "")).join("");
 
 const example = fileURLToPath(new URL("./fixtures/demo.ts", import.meta.url));
 

@@ -5,7 +5,6 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   test: {
-    disableConsoleIntercept: true,
     exclude: [...configDefaults.exclude, "**/.devenv/**"],
     coverage: {
       provider: "istanbul",
