@@ -83,6 +83,22 @@ const app = cli({
 
 <CliPlayground demo="middleware/onionState" />
 
+## 内置 `verbosity()` 中间件
+
+`clerc` 内置了 `verbosity(options?)` 中间件，用于注册 `-q, --quiet` 与 `-v, --verbose` 选项并按需调整 `ctx.log.level`：
+
+```ts
+import { cli, verbosity } from "clerc";
+
+const app = cli({
+  name: "acme",
+  version: "1.0.0",
+  use: [verbosity({ quietLevel: "error", verboseLevel: "debug" })],
+});
+```
+
+完整选项与交互演示见 [日志级别与 `verbosity()`](/zh/guide/ui#日志级别与-verbosity)。
+
 ## 执行顺序与去重
 
 1. **依赖优先**：若中间件 `B` 声明了 `use: [A]`，`A` 先于 `B` 执行。

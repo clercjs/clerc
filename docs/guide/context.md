@@ -135,7 +135,7 @@ const app = cli({
 | `strictFlags` | `boolean`                         | `true`  | Reject unknown flags with `UnknownFlagError`; set `false` to collect in `ctx.raw.unknown`. |
 | `theme`       | `Partial<ThemeStyleMap>`          | —       | Override theme colors globally for help, diagnostics, and `ctx.log`.                       |
 | `logger`      | `LoggerOptions`                   | —       | Default `level` and `scope` passed to `ctx.log`.                                           |
-| `use`         | `Middleware[]`                    | `[]`    | Global middlewares applied to every user command.                                          |
+| `use`         | `Middleware[]`                    | `[]`    | Global middlewares applied to every user command (e.g. `verbosity()`).                     |
 | `flags`       | `FlagsInput`                      | `{}`    | Global flags, groups, and constraints inherited by every user command.                     |
 | `check`       | `CheckInput`                      | —       | Global cross-field check function(s) run before middlewares.                               |
 | `onError`     | `ErrorHandler`                    | —       | Root fallback error handler.                                                               |

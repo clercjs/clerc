@@ -11,6 +11,7 @@ Clerc 提供终端日志、边框面板、Spinner 与交互提问组件。每个
 | `step`、`info`、`success`、`warn`、`error`、`debug`                    | `ctx.log`       | 日志行，支持多行详情、对象格式化与 `Error` 原因链                                              |
 | `entry.line(...values)`                                                | `LogEntry`      | 在已有日志条目下追加子行                                                                       |
 | `log.child(scope)`                                                     | `ctx.log`       | 带 `scope ›` 前缀的子日志器，共享父级 `level`                                                  |
+| `verbosity(options?)`                                                  | `cli({ use })`  | 内置中间件，注册 `-q, --quiet` 与 `-v, --verbose` 日志级别选项                                 |
 | `log.box.*`                                                            | `ctx.log`       | 边框面板（`step`、`info`、`success`、`warn`、`error`、`debug`）                                |
 | `log.task(title, fn, options)`                                         | `ctx.log`       | 异步任务进度 Spinner，自动处理完成与异常清理                                                   |
 | `log.spinner(options)`                                                 | `ctx.log`       | 手动控制生命周期的 Spinner（`.start()` / `.message()` / `.stop()` / `.cancel()` / `.error()`） |
@@ -54,6 +55,40 @@ const entry = dbLog.step("Applying migrations");
 entry.line("0001_init.sql (12ms)");
 entry.line("0002_indexes.sql (8ms)");
 ```
+
+## 日志级别与 `verbosity()`
+
+挂载内置的 `verbosity()` 中间件即可注册 `-q, --quiet` 与 `-v, --verbose` 选项，按命令行参数自动调整 `ctx.log.level`：
+
+```ts
+import { cli, command, verbosity } from "clerc";
+
+const build = command("build", {
+  run(ctx) {
+    ctx.log.debug("Using cached build graph");
+    ctx.log.info("Compiling 42 modules");
+    ctx.log.success("Build complete");
+  },
+});
+
+const app = cli({
+  name: "acme",
+  version: "2.0.0",
+  use: [verbosity({ quietLevel: "error", verboseLevel: "debug" })],
+  commands: [build],
+});
+```
+
+| 配置项         | 类型       | 默认值    | 说明                                    |
+| -------------- | ---------- | --------- | --------------------------------------- |
+| `quietLevel`   | `LogLevel` | `"error"` | 传入 `-q, --quiet` 时应用的日志级别。   |
+| `verboseLevel` | `LogLevel` | `"debug"` | 传入 `-v, --verbose` 时应用的日志级别。 |
+
+- 运行期可直接修改 `ctx.log.level`（`"silent" | "error" | "warn" | "info" | "debug"`），或通过 `cli({ logger: { level } })` 设置默认级别。
+- 需要向 `stdout` 输出无格式数据（如 JSON）时使用 `ctx.log.raw()`。
+- 通过 `cli({ theme: { brand: ["bold", "cyan"] } })` 覆盖配色。
+
+<CliPlayground demo="ui/logLevels" />
 
 ## 边框面板（`log.box.*`）
 
@@ -216,13 +251,3 @@ const setSecret = command("set-secret <name>", {
 
 > [!TIP]
 > 如需在缺少必填参数或选项时自动触发提问，见 [`@clerc/plugin-prompts`](/zh/packages/plugin-prompts)。
-
-## 日志级别、原始输出与主题
-
-通过 `verbosity()` 中间件（`cli({ use: [verbosity()] })`）按需注册 `-q, --quiet`（`"error"`）与 `-v, --verbose`（`"debug"`），可选传入 `{ quietLevel, verboseLevel }` 自定义级别。
-
-- 运行期可修改 `ctx.log.level`（`"silent" | "error" | "warn" | "info" | "debug"`）。
-- 需要向 `stdout` 输出无格式数据（如 JSON）时使用 `ctx.log.raw()`。
-- 通过 `cli({ theme: { brand: ["bold", "cyan"] } })` 覆盖配色。
-
-<CliPlayground demo="ui/logLevels" />

@@ -83,6 +83,22 @@ const app = cli({
 
 <CliPlayground demo="middleware/onionState" />
 
+## Built-in `verbosity()` Middleware
+
+`clerc` exports a built-in `verbosity(options?)` middleware that registers `-q, --quiet` and `-v, --verbose` flags to adjust `ctx.log.level`:
+
+```ts
+import { cli, verbosity } from "clerc";
+
+const app = cli({
+  name: "acme",
+  version: "1.0.0",
+  use: [verbosity({ quietLevel: "error", verboseLevel: "debug" })],
+});
+```
+
+See [Log Levels and `verbosity()`](/guide/ui#log-levels-and-verbosity) for options and an interactive example.
+
 ## Execution Order and Deduplication
 
 1. **Dependencies run first**: if middleware `B` declares `use: [A]`, `A` runs before `B`.

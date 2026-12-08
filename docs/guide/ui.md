@@ -11,6 +11,7 @@ Clerc includes terminal logging, callout boxes, spinners, and interactive prompt
 | `step`, `info`, `success`, `warn`, `error`, `debug`                    | `ctx.log`       | Log lines with multiline details, object formatting, and `Error` cause chains         |
 | `entry.line(...values)`                                                | `LogEntry`      | Append follow-up detail lines under an existing log entry                             |
 | `log.child(scope)`                                                     | `ctx.log`       | Prefix output with `scope ›`, sharing the parent log level                            |
+| `verbosity(options?)`                                                  | `cli({ use })`  | Built-in middleware adding `-q, --quiet` and `-v, --verbose` log-level flags          |
 | `log.box.*`                                                            | `ctx.log`       | Framed callout panels (`step`, `info`, `success`, `warn`, `error`, `debug`)           |
 | `log.task(title, fn, options)`                                         | `ctx.log`       | Async task spinner with automatic completion and cleanup                              |
 | `log.spinner(options)`                                                 | `ctx.log`       | Manual spinner control (`.start()`, `.message()`, `.stop()`, `.cancel()`, `.error()`) |
@@ -54,6 +55,40 @@ const entry = dbLog.step("Applying migrations");
 entry.line("0001_init.sql (12ms)");
 entry.line("0002_indexes.sql (8ms)");
 ```
+
+## Log Levels and `verbosity()`
+
+Mount the built-in `verbosity()` middleware to add `-q, --quiet` and `-v, --verbose` flags that adjust `ctx.log.level` automatically:
+
+```ts
+import { cli, command, verbosity } from "clerc";
+
+const build = command("build", {
+  run(ctx) {
+    ctx.log.debug("Using cached build graph");
+    ctx.log.info("Compiling 42 modules");
+    ctx.log.success("Build complete");
+  },
+});
+
+const app = cli({
+  name: "acme",
+  version: "2.0.0",
+  use: [verbosity({ quietLevel: "error", verboseLevel: "debug" })],
+  commands: [build],
+});
+```
+
+| Option         | Type       | Default   | Description                                   |
+| -------------- | ---------- | --------- | --------------------------------------------- |
+| `quietLevel`   | `LogLevel` | `"error"` | Level applied when `-q, --quiet` is passed.   |
+| `verboseLevel` | `LogLevel` | `"debug"` | Level applied when `-v, --verbose` is passed. |
+
+- Set `ctx.log.level` (`"silent" | "error" | "warn" | "info" | "debug"`) directly at runtime, or set a default via `cli({ logger: { level } })`.
+- Use `ctx.log.raw()` to write unformatted data (such as JSON) to `stdout`.
+- Override colors with `cli({ theme: { brand: ["bold", "cyan"] } })`.
+
+<CliPlayground demo="ui/logLevels" />
 
 ## Callout Boxes (`log.box.*`)
 
@@ -216,13 +251,3 @@ const setSecret = command("set-secret <name>", {
 
 > [!TIP]
 > To prompt automatically whenever required arguments or flags are omitted, see [`@clerc/plugin-prompts`](/packages/plugin-prompts).
-
-## Levels, Raw Output, and Themes
-
-Add the `verbosity()` middleware (`cli({ use: [verbosity()] })`) to register `-q, --quiet` (`"error"`) and `-v, --verbose` (`"debug"`), with optional `{ quietLevel, verboseLevel }` overrides.
-
-- Change `ctx.log.level` (`"silent" | "error" | "warn" | "info" | "debug"`) at runtime.
-- Use `ctx.log.raw()` to write unformatted data (such as JSON) to `stdout`.
-- Override colors with `cli({ theme: { brand: ["bold", "cyan"] } })`.
-
-<CliPlayground demo="ui/logLevels" />

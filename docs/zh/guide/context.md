@@ -135,7 +135,7 @@ const app = cli({
 | `strictFlags` | `boolean`                         | `true`  | 未知选项默认报错；设为 `false` 则收入 `ctx.raw.unknown`。                          |
 | `theme`       | `Partial<ThemeStyleMap>`          | —       | 全局覆写帮助、错误诊断与 `ctx.log` 的配色主题。                                    |
 | `logger`      | `LoggerOptions`                   | —       | 传给 `ctx.log` 的默认 `level` 与 `scope`。                                         |
-| `use`         | `Middleware[]`                    | `[]`    | 作用于所有用户命令的全局中间件。                                                   |
+| `use`         | `Middleware[]`                    | `[]`    | 作用于所有用户命令的全局中间件（如 `verbosity()`）。                               |
 | `flags`       | `FlagsInput`                      | `{}`    | 所有用户命令继承的全局选项、分组与约束。                                           |
 | `check`       | `CheckInput`                      | —       | 在中间件前执行的全局跨字段校验函数。                                               |
 | `onError`     | `ErrorHandler`                    | —       | 根级兜底错误处理器。                                                               |
