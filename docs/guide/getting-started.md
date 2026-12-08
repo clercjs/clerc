@@ -105,8 +105,8 @@ Run it:
 | Package                                                             | Purpose                                                                                                            |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `clerc`                                                             | Core CLI framework: commands, flags, args, schemas, help, diagnostics, and terminal UI.                            |
-| [`@clerc/ui`](/guide/ui)                                            | Standalone terminal UI package: logger, boxes, spinners, and prompts (re-exported by `clerc` and `clerc/prompts`). |
-| `@clerc/theme`                                                      | Terminal color theme and styling helpers (re-exported by `clerc`).                                                 |
+| [`@clerc/ui`](/guide/terminal/logger)                               | Standalone terminal UI package: logger, boxes, spinners, and prompts (re-exported by `clerc` and `clerc/prompts`). |
+| [`@clerc/theme`](/guide/terminal/themes)                            | Terminal color theme and styling helpers (re-exported by `clerc`).                                                 |
 | [`@clerc/plugin-completions`](/packages/plugin-completions)         | Shell completions (`completions()`) for Bash, Zsh, Fish, and PowerShell.                                           |
 | [`@clerc/plugin-mcp`](/packages/plugin-mcp)                         | Expose a CLI as a Model Context Protocol server (`mcp()`) over stdio or Streamable HTTP.                           |
 | [`@clerc/plugin-update-notifier`](/packages/plugin-update-notifier) | Check npm for newer package versions (`updateNotifier()`).                                                         |

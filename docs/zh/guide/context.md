@@ -124,24 +124,24 @@ const app = cli({
 
 ## `cli()` 全局配置项
 
-| 配置项        | 类型                              | 默认值  | 说明                                                                               |
-| ------------- | --------------------------------- | ------- | ---------------------------------------------------------------------------------- |
-| `name`        | `string`                          | `"cli"` | 程序名称，用于 `--help`、`--version`、错误提示、补全脚本与 MCP 服务。              |
-| `version`     | `string`                          | `""`    | 非空时自动启用 `-V, --version` 与 `version` 子命令。                               |
-| `description` | `string`                          | `""`    | CLI 简介，展示在帮助首页与 MCP 服务说明中。                                        |
-| `examples`    | `MetaAsyncGetter<ExampleInput[]>` | —       | 根级帮助示例（静态数组或同步/异步 `(meta) => ...` 函数）。                         |
-| `notes`       | `MetaAsyncGetter<string[]>`       | —       | 根级帮助说明（静态数组或同步/异步 `(meta) => ...` 函数）。                         |
-| `help`        | `boolean \| HelpOptions`          | `true`  | 定制帮助区块、页眉页脚或完整渲染器；设为 `false` 关闭。                            |
-| `strictFlags` | `boolean`                         | `true`  | 未知选项默认报错；设为 `false` 则收入 `ctx.raw.unknown`。                          |
-| `theme`       | `Partial<ThemeStyleMap>`          | —       | 全局覆写帮助、错误诊断与 `ctx.log` 的配色主题。                                    |
-| `logger`      | `LoggerOptions`                   | —       | 传给 `ctx.log` 的默认 `level` 与 `scope`。                                         |
-| `use`         | `Middleware[]`                    | `[]`    | 作用于所有用户命令的全局中间件（如 `verbosity()`）。                               |
-| `flags`       | `FlagsInput`                      | `{}`    | 所有用户命令继承的全局选项、分组与约束。                                           |
-| `check`       | `CheckInput`                      | —       | 在中间件前执行的全局跨字段校验函数。                                               |
-| `onError`     | `ErrorHandler`                    | —       | 根级兜底错误处理器。                                                               |
-| `commands`    | `CommandItem[]`                   | `[]`    | 子命令列表，自动拍平嵌套数组、`group(...)`、`use(...)`、`completions()`、`mcp()`。 |
-| `default`     | `Command`                         | —       | 不传子命令时默认执行的子命令（与 `run` 互斥）。                                    |
-| `run`         | `CommandHandler`                  | —       | 单命令 CLI 的根执行函数（与 `default` 互斥）。                                     |
+| 配置项        | 类型                              | 默认值  | 说明                                                                                 |
+| ------------- | --------------------------------- | ------- | ------------------------------------------------------------------------------------ |
+| `name`        | `string`                          | `"cli"` | 程序名称，用于 `--help`、`--version`、错误提示、补全脚本与 MCP 服务。                |
+| `version`     | `string`                          | `""`    | 非空时自动启用 `-V, --version` 与 `version` 子命令。                                 |
+| `description` | `string`                          | `""`    | CLI 简介，展示在帮助首页与 MCP 服务说明中。                                          |
+| `examples`    | `MetaAsyncGetter<ExampleInput[]>` | —       | 根级帮助示例（静态数组或同步/异步 `(meta) => ...` 函数）。                           |
+| `notes`       | `MetaAsyncGetter<string[]>`       | —       | 根级帮助说明（静态数组或同步/异步 `(meta) => ...` 函数）。                           |
+| `help`        | `boolean \| HelpOptions`          | `true`  | 定制帮助区块、页眉页脚或完整渲染器；设为 `false` 关闭。                              |
+| `strictFlags` | `boolean`                         | `true`  | 未知选项默认报错；设为 `false` 则收入 `ctx.raw.unknown`。                            |
+| `theme`       | `Partial<ThemeStyleMap>`          | —       | 全局覆写帮助、错误诊断与 `ctx.log` 的配色主题。                                      |
+| `logger`      | `LoggerOptions`                   | —       | 传给 `ctx.log` 的默认 `level` 与 `scope`。                                           |
+| `use`         | `Middleware[]`                    | `[]`    | 作用于所有用户命令的全局中间件（如 [`verbosity()`](/zh/guide/terminal/verbosity)）。 |
+| `flags`       | `FlagsInput`                      | `{}`    | 所有用户命令继承的全局选项、分组与约束。                                             |
+| `check`       | `CheckInput`                      | —       | 在中间件前执行的全局跨字段校验函数。                                                 |
+| `onError`     | `ErrorHandler`                    | —       | 根级兜底错误处理器。                                                                 |
+| `commands`    | `CommandItem[]`                   | `[]`    | 子命令列表，自动拍平嵌套数组、`group(...)`、`use(...)`、`completions()`、`mcp()`。   |
+| `default`     | `Command`                         | —       | 不传子命令时默认执行的子命令（与 `run` 互斥）。                                      |
+| `run`         | `CommandHandler`                  | —       | 单命令 CLI 的根执行函数（与 `default` 互斥）。                                       |
 
 ::: tip 内置选项自动让位
 内置的 `-h, --help` 与 `-V, --version` 在遇到同名用户选项或短别名冲突时会自动让位。例如命令定义了 `host: { type: String, short: "h" }` 时，`-h` 会分配给 `--host`，`--help` 仍保留可用。

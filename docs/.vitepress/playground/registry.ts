@@ -3,7 +3,7 @@ import type { PlaygroundScenario } from "./runtime.ts";
 type PlaygroundModule = Readonly<Record<string, PlaygroundScenario>>;
 
 const globModules = import.meta.glob<PlaygroundModule>([
-  "../../guide/*.playground.ts",
+  "../../guide/**/*.playground.ts",
   "../../packages/*.playground.ts",
 ]);
 

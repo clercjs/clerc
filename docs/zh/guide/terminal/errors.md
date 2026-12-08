@@ -57,7 +57,7 @@ const app = cli({
 
 ::: tip 堆栈输出与无诊断退出
 
-- 设置 `DEBUG=1` 或将 `ctx.log.level` 设为 `"debug"`（例如使用 `verbosity()` 中间件）会在错误诊断中附带完整堆栈。
+- 设置 `DEBUG=1` 或将 `ctx.log.level` 设为 `"debug"`（例如搭配 [`verbosity()`](/zh/guide/terminal/verbosity)）会在错误诊断中附带完整堆栈。
 - 需要自行打印输出并以指定退出码结束，且跳过错误块和 `onError` 时，调用 `ctx.exit(code)`。见 [上下文](/zh/guide/context#提前退出-ctx-exit)。
 
 :::

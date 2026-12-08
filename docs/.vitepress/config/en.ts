@@ -14,27 +14,56 @@ const sidebar: DefaultTheme.Config["sidebar"] = [
     text: "Guide",
     items: [
       { text: "Getting Started", link: "/guide/getting-started" },
-      { text: "Commands", link: "/guide/commands" },
+      {
+        text: "Commands",
+        link: "/guide/commands",
+        collapsed: false,
+        items: [
+          { text: "Subcommands", link: "/guide/commands/subcommands" },
+          { text: "Passthrough", link: "/guide/commands/passthrough" },
+        ],
+      },
       { text: "Arguments", link: "/guide/arguments" },
       { text: "Flags", link: "/guide/flags" },
       { text: "Types", link: "/guide/types" },
       { text: "Constraints", link: "/guide/constraints" },
-      { text: "Middleware", link: "/guide/middleware" },
-      { text: "Context", link: "/guide/context" },
-      { text: "Reusable Capabilities", link: "/guide/reusable-capabilities" },
     ],
   },
   {
-    text: "Terminal Output",
+    text: "Runtime",
     items: [
-      { text: "Help", link: "/guide/help" },
-      { text: "Error Handling", link: "/guide/errors" },
-      { text: "Terminal UI", link: "/guide/ui" },
+      {
+        text: "Middleware",
+        link: "/guide/middleware",
+        collapsed: false,
+        items: [
+          { text: "Scoping", link: "/guide/middleware/scoping" },
+          { text: "Input Resolution", link: "/guide/middleware/resolve" },
+          { text: "Metadata", link: "/guide/middleware/meta" },
+        ],
+      },
+      { text: "Context", link: "/guide/context" },
+      { text: "Testing", link: "/guide/testing" },
     ],
   },
   {
-    text: "Advanced",
-    items: [{ text: "Testing", link: "/guide/testing" }],
+    text: "Terminal",
+    items: [
+      { text: "Help", link: "/guide/terminal/help" },
+      { text: "Errors", link: "/guide/terminal/errors" },
+      {
+        text: "Logger",
+        link: "/guide/terminal/logger",
+        collapsed: false,
+        items: [
+          { text: "Verbosity", link: "/guide/terminal/verbosity" },
+          { text: "Boxes", link: "/guide/terminal/boxes" },
+          { text: "Spinners", link: "/guide/terminal/spinners" },
+        ],
+      },
+      { text: "Prompts", link: "/guide/terminal/prompts" },
+      { text: "Themes", link: "/guide/terminal/themes" },
+    ],
   },
   {
     text: "Packages",

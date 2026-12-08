@@ -11,30 +11,59 @@ const packageNavigation = await getNavigation(
 
 const sidebar: DefaultTheme.Config["sidebar"] = [
   {
-    text: "指南",
+    text: "基础",
     items: [
       { text: "快速开始", link: "/zh/guide/getting-started" },
-      { text: "命令", link: "/zh/guide/commands" },
+      {
+        text: "命令",
+        link: "/zh/guide/commands",
+        collapsed: false,
+        items: [
+          { text: "子命令", link: "/zh/guide/commands/subcommands" },
+          { text: "参数透传", link: "/zh/guide/commands/passthrough" },
+        ],
+      },
       { text: "位置参数", link: "/zh/guide/arguments" },
       { text: "选项", link: "/zh/guide/flags" },
       { text: "类型", link: "/zh/guide/types" },
       { text: "约束", link: "/zh/guide/constraints" },
-      { text: "中间件", link: "/zh/guide/middleware" },
-      { text: "上下文", link: "/zh/guide/context" },
-      { text: "可复用能力", link: "/zh/guide/reusable-capabilities" },
     ],
   },
   {
-    text: "终端输出",
+    text: "运行时",
     items: [
-      { text: "帮助文档", link: "/zh/guide/help" },
-      { text: "错误处理", link: "/zh/guide/errors" },
-      { text: "终端 UI", link: "/zh/guide/ui" },
+      {
+        text: "中间件",
+        link: "/zh/guide/middleware",
+        collapsed: false,
+        items: [
+          { text: "作用域", link: "/zh/guide/middleware/scoping" },
+          { text: "值回填", link: "/zh/guide/middleware/resolve" },
+          { text: "元数据", link: "/zh/guide/middleware/meta" },
+        ],
+      },
+      { text: "上下文", link: "/zh/guide/context" },
+      { text: "测试", link: "/zh/guide/testing" },
     ],
   },
   {
-    text: "进阶",
-    items: [{ text: "测试", link: "/zh/guide/testing" }],
+    text: "终端",
+    items: [
+      { text: "帮助文档", link: "/zh/guide/terminal/help" },
+      { text: "错误处理", link: "/zh/guide/terminal/errors" },
+      {
+        text: "日志",
+        link: "/zh/guide/terminal/logger",
+        collapsed: false,
+        items: [
+          { text: "详细度", link: "/zh/guide/terminal/verbosity" },
+          { text: "边框面板", link: "/zh/guide/terminal/boxes" },
+          { text: "进度动画", link: "/zh/guide/terminal/spinners" },
+        ],
+      },
+      { text: "交互提问", link: "/zh/guide/terminal/prompts" },
+      { text: "主题", link: "/zh/guide/terminal/themes" },
+    ],
   },
   {
     text: "官方包",

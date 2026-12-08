@@ -83,22 +83,6 @@ const app = cli({
 
 <CliPlayground demo="middleware/onionState" />
 
-## 内置 `verbosity()` 中间件
-
-`clerc` 内置了 `verbosity(options?)` 中间件，用于注册 `-q, --quiet` 与 `-v, --verbose` 选项并按需调整 `ctx.log.level`：
-
-```ts
-import { cli, verbosity } from "clerc";
-
-const app = cli({
-  name: "acme",
-  version: "1.0.0",
-  use: [verbosity({ quietLevel: "error", verboseLevel: "debug" })],
-});
-```
-
-完整选项与交互演示见 [日志级别与 `verbosity()`](/zh/guide/ui#日志级别与-verbosity)。
-
 ## 执行顺序与去重
 
 1. **依赖优先**：若中间件 `B` 声明了 `use: [A]`，`A` 先于 `B` 执行。
@@ -117,57 +101,10 @@ declare module "clerc" {
 }
 ```
 
-## 校验前的值回填（`resolve`）
+::: tip 延伸阅读
 
-在 `middleware({ resolve(ctx) })` 中可以从外部来源（如配置文件或交互式提问）补齐未提供的参数和选项。该钩子在 CLI 和环境变量解析之后、默认值和校验之前运行，优先级为 `CLI > env > resolve 钩子（按注册顺序）> default`，并可通过 `ctx.validateFlag` 与 `ctx.validateArg` 按命令 Schema 校验候选值：
-
-```ts
-import { readFile } from "node:fs/promises";
-
-import { ClercError, cli, command, middleware } from "clerc";
-
-const withConfigFile = middleware({
-  flags: {
-    config: { type: String, default: "acme.json" },
-  },
-  async resolve(ctx) {
-    const file = ctx.flags.config ?? "acme.json";
-    const data = JSON.parse(await readFile(file, "utf8")) as Record<
-      string,
-      unknown
-    >;
-
-    const flags: Record<string, unknown> = {};
-    for (const desc of ctx.descriptors.flags) {
-      if (ctx.provided.flags.has(desc.name) || !(desc.name in data)) {
-        continue;
-      }
-      const check = await ctx.validateFlag(desc.name, data[desc.name]);
-      if (!check.ok) {
-        throw new ClercError(
-          `invalid '${desc.name}' in ${file}: ${check.message}`,
-        );
-      }
-      flags[desc.name] = check.value;
-    }
-
-    return { flags };
-  },
-});
-
-const serve = command("serve", {
-  flags: {
-    port: { type: Number, default: 3000 },
-  },
-  run(ctx) {
-    ctx.log.info(`Listening on ${ctx.flags.port}`);
-  },
-});
-
-const app = cli({
-  name: "acme",
-  version: "1.0.0",
-  use: [withConfigFile],
-  commands: [serve],
-});
-```
+- 局部挂载中间件与编写可复用工厂：[作用域](/zh/guide/middleware/scoping)
+- 校验前从配置文件或交互提问回填输入：[值回填](/zh/guide/middleware/resolve)
+- 为命令、选项与参数声明强类型元数据：[元数据](/zh/guide/middleware/meta)
+- 内置 `-q` / `-v` 日志级别中间件：[详细度](/zh/guide/terminal/verbosity)
+  :::

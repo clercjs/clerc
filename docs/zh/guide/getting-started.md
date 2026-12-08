@@ -105,8 +105,8 @@ await app.runMain();
 | 包名                                                                   | 用途                                                                                       |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `clerc`                                                                | 核心 CLI 框架：命令、选项、参数、类型校验、帮助输出、错误诊断与终端 UI。                   |
-| [`@clerc/ui`](/zh/guide/ui)                                            | 独立终端 UI 包：日志、方框、Spinner 与交互提问（已由 `clerc` 和 `clerc/prompts` 重导出）。 |
-| `@clerc/theme`                                                         | 终端配色主题与样式工具（已由 `clerc` 重导出）。                                            |
+| [`@clerc/ui`](/zh/guide/terminal/logger)                               | 独立终端 UI 包：日志、方框、Spinner 与交互提问（已由 `clerc` 和 `clerc/prompts` 重导出）。 |
+| [`@clerc/theme`](/zh/guide/terminal/themes)                            | 终端配色主题与样式工具（已由 `clerc` 重导出）。                                            |
 | [`@clerc/plugin-completions`](/zh/packages/plugin-completions)         | Bash、Zsh、Fish 与 PowerShell 自动补全（`completions()`）。                                |
 | [`@clerc/plugin-mcp`](/zh/packages/plugin-mcp)                         | 将 CLI 暴露为 Model Context Protocol 服务器（`mcp()`），支持 stdio 与 Streamable HTTP。    |
 | [`@clerc/plugin-update-notifier`](/zh/packages/plugin-update-notifier) | 检查 npm 上的新版本（`updateNotifier()`）。                                                |

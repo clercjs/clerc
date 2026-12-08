@@ -2,7 +2,7 @@
 title: Constraints
 ---
 
-# Constraints and Checks
+# Constraints
 
 Declare flag relationships inside `flags` using `oneOf`, `exclusive`, `together`, and `atLeastOne`, and validate value-level rules with `check`. One definition drives **TypeScript discriminated-union narrowing**, runtime validation, `--help` badges, and shell completions.
 

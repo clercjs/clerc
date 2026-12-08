@@ -1,8 +1,8 @@
 ---
-title: Error Handling
+title: Errors
 ---
 
-# Error Handling
+# Errors
 
 Parse, validation, and constraint errors exit with code `2` and include the command's `usage` line and `--help` hint. Schema authoring errors (`InvalidSchemaError`) and runtime `ClercError` instances exit with code `1`. Unknown commands, flags, and enum values include closest-match typo suggestions.
 
@@ -57,7 +57,7 @@ const app = cli({
 
 ::: tip Stack traces and clean exits
 
-- Set `DEBUG=1` or set `ctx.log.level = "debug"` (for example via the `verbosity()` middleware) to include stack traces in error diagnostics.
+- Set `DEBUG=1` or set `ctx.log.level = "debug"` (for example via [`verbosity()`](/guide/terminal/verbosity)) to include stack traces in error diagnostics.
 - To stop a command with a custom exit code and skip error output and `onError`, call `ctx.exit(code)`. See [Context](/guide/context#early-exits-ctx-exit).
 
 :::

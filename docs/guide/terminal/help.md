@@ -76,24 +76,6 @@ Inside a command handler, call `await ctx.help.print()` or `await ctx.help.rende
 
 <CliPlayground demo="help/customHelp" />
 
-## Theme Customization (`@clerc/theme`)
-
-Help output, diagnostics, and `ctx.log` share one color theme. Override any token via `cli({ theme: { ... } })` or per run via `app.run(argv, { theme })`:
-
-| Token          | Default style           | Used for                                    |
-| -------------- | ----------------------- | ------------------------------------------- |
-| `brand`        | `"bold"`                | CLI / command title and `step` log label.   |
-| `heading`      | `["bold", "underline"]` | Help section headings (`USAGE`, `OPTIONS`). |
-| `command`      | `"bold"`                | Command names and argument tokens.          |
-| `flag`         | `"bold"`                | Flag names (`-p`, `--port`).                |
-| `placeholder`  | `"gray"`                | Value placeholders (`<number>`, `<env>`).   |
-| `muted`        | `"gray"`                | Metadata tags, notes, and secondary text.   |
-| `error`        | `["bold", "red"]`       | Error labels and diagnostics.               |
-| `warn`         | `"yellow"`              | Deprecation tags and warning labels.        |
-| `success`      | `"green"`               | Success labels.                             |
-| `info`         | `"cyan"`                | Info labels.                                |
-| `accent`       | `"cyan"`                | Diagnostic tips and highlighted commands.   |
-| `code`         | `"bold"`                | Inline code spans.                          |
-| `bold` / `dim` | `"bold"` / `"dim"`      | General emphasis and subtle chrome.         |
-
-Colors respect `NO_COLOR`, `FORCE_COLOR`, `CI`, and TTY detection automatically.
+::: tip Customizing colors
+To override colors used in `--help`, diagnostics, and `ctx.log`, see [Themes](/guide/terminal/themes).
+:::

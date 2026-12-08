@@ -26,13 +26,13 @@ const EN_ITEMS: readonly SpecItem[] = [
     title: "Help and Diagnostics",
     summary:
       "Grouped --help output, standard exit codes, and typo suggestions.",
-    href: "/guide/help",
+    href: "/guide/terminal/help",
   },
   {
     title: "Terminal UI and Prompts",
     summary:
       "Aligned logs, callout boxes, spinners, raw output, and interactive prompts.",
-    href: "/guide/ui",
+    href: "/guide/terminal/logger",
   },
   {
     title: "Combinators and Middleware",
@@ -63,12 +63,12 @@ const ZH_ITEMS: readonly SpecItem[] = [
   {
     title: "帮助与错误诊断",
     summary: "分组 --help 输出、规范退出码和拼写纠错提示。",
-    href: "/zh/guide/help",
+    href: "/zh/guide/terminal/help",
   },
   {
     title: "终端 UI 与交互提问",
     summary: "对齐日志、圆角边框面板、Spinner、原始输出和交互提问组件。",
-    href: "/zh/guide/ui",
+    href: "/zh/guide/terminal/logger",
   },
   {
     title: "组合子与中间件",

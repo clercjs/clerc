@@ -76,24 +76,6 @@ const app = cli({
 
 <CliPlayground demo="help/customHelp" />
 
-## 主题样式定制（`@clerc/theme`）
-
-帮助输出、错误诊断与 `ctx.log` 共用同一套配色主题。通过 `cli({ theme: { ... } })` 或单次 `app.run(argv, { theme })` 覆写任意 token：
-
-| Token          | 默认样式                | 用途                                    |
-| -------------- | ----------------------- | --------------------------------------- |
-| `brand`        | `"bold"`                | CLI / 命令标题与 `step` 日志标签。      |
-| `heading`      | `["bold", "underline"]` | 帮助区块标题（`USAGE`、`OPTIONS` 等）。 |
-| `command`      | `"bold"`                | 命令名与位置参数 token。                |
-| `flag`         | `"bold"`                | 选项名（`-p`、`--port`）。              |
-| `placeholder`  | `"gray"`                | 值占位符（`<number>`、`<env>`）。       |
-| `muted`        | `"gray"`                | 元数据标签、说明与次要文本。            |
-| `error`        | `["bold", "red"]`       | 错误标签与诊断标题。                    |
-| `warn`         | `"yellow"`              | 弃用标签与警告提示。                    |
-| `success`      | `"green"`               | 成功标签。                              |
-| `info`         | `"cyan"`                | 信息标签。                              |
-| `accent`       | `"cyan"`                | 诊断 `tip` 提示与高亮命令。             |
-| `code`         | `"bold"`                | 行内代码片段。                          |
-| `bold` / `dim` | `"bold"` / `"dim"`      | 常规加粗与弱化修饰。                    |
-
-颜色输出自动遵循 `NO_COLOR`、`FORCE_COLOR`、`CI` 与 TTY 检测。
+::: tip 定制配色
+需要修改 `--help`、错误诊断与 `ctx.log` 的配色时，见 [主题](/zh/guide/terminal/themes)。
+:::

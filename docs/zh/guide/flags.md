@@ -171,4 +171,4 @@ const dev = command("dev", {
 ## 约束与共享选项
 
 - **分组与约束**：`flags` 接受普通对象、`group(title, flags)`、约束组合子（`oneOf`、`exclusive`、`together`、`atLeastOne`）或它们的数组组合，见 [约束](/zh/guide/constraints)。
-- **跨命令共享**：将共享选项定义在 `middleware({ flags: { ... } })` 中，通过命令上的 `use: [mw]` 获得 `ctx.flags` 类型推导，并用 `use(mw, commands)` 或 `cli({ use: [mw] })` 控制作用范围。子命令声明同名局部选项时，优先使用局部定义。
+- **跨命令共享**：将共享选项定义在 `middleware({ flags: { ... } })` 中，通过命令上的 `use: [mw]` 获得 `ctx.flags` 类型推导，并用 `use(mw, commands)` 或 `cli({ use: [mw] })` 控制作用范围。子命令声明同名局部选项时，优先使用局部定义，见 [作用域](/zh/guide/middleware/scoping)。

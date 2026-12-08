@@ -171,4 +171,4 @@ Pass explicit values attached to the flag (`--inspect=9230` or `-I9230`) so a fo
 ## Constraints and Shared Flags
 
 - **Constraints and groups**: `flags` accepts a plain object, `group(title, flags)`, constraint combinators (`oneOf`, `exclusive`, `together`, `atLeastOne`), or an array combining them. See [Constraints](/guide/constraints).
-- **Sharing flags across commands**: Define shared flags in `middleware({ flags: { ... } })`, attach with `use: [mw]` on commands (for typed `ctx.flags` inside `run`), and scope via `use(mw, commands)` or `cli({ use: [mw] })`. A command's own flag overrides a middleware or global flag of the same name.
+- **Sharing flags across commands**: Define shared flags in `middleware({ flags: { ... } })`, attach with `use: [mw]` on commands (for typed `ctx.flags` inside `run`), and scope via `use(mw, commands)` or `cli({ use: [mw] })`. A command's own flag overrides a middleware or global flag of the same name. See [Scoping](/guide/middleware/scoping).
