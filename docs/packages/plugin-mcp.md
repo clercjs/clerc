@@ -99,16 +99,15 @@ The `mcp` subcommand accepts these runtime flags:
 
 ## `McpOptions` Reference
 
-| Option         | Type                                                            | Default                                 | Description                                                                                        |
-| -------------- | --------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `instructions` | `string \| ((model: CliModel) => string)`                       | `model.meta.description`                | Server instructions sent to MCP clients during initialization.                                     |
-| `exclude`      | `readonly string[]`                                             | `[]`                                    | Commands to hide (a name also hides its subcommands).                                              |
-| `globalFlags`  | `boolean`                                                       | `true`                                  | Include global flags in each tool's input schema.                                                  |
-| `execute`      | `"spawn" \| "inline" \| Runner`                                 | `"spawn"`                               | Execution mode: child process (`"spawn"`), in-process (`"inline"`), or a custom `Runner` function. |
-| `bin`          | `readonly string[]`                                             | Current runtime, `execArgv`, and script | Command used to launch the CLI when `execute` is `"spawn"` and by `--print-config`.                |
-| `env`          | `Readonly<Record<string, string>>`                              | `{}`                                    | Extra environment variables merged into spawned child processes (`CLERC_MCP=1`, `NO_COLOR=1`).     |
-| `maxOutput`    | `number`                                                        | `50_000`                                | Maximum characters returned per tool call before truncation.                                       |
-| `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                       | Hook receiving the `McpServer` and `CliModel` to register extra prompts, resources, or tools.      |
+| Option         | Type                                                            | Default                                 | Description                                                                                    |
+| -------------- | --------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `instructions` | `string \| ((model: CliModel) => string)`                       | `model.meta.description`                | Server instructions sent to MCP clients during initialization.                                 |
+| `exclude`      | `readonly string[]`                                             | `[]`                                    | Commands to hide (a name also hides its subcommands).                                          |
+| `globalFlags`  | `boolean`                                                       | `true`                                  | Include global flags in each tool's input schema.                                              |
+| `bin`          | `readonly string[]`                                             | Current runtime, `execArgv`, and script | Command used to launch the CLI for each tool call and by `--print-config`.                     |
+| `env`          | `Readonly<Record<string, string>>`                              | `{}`                                    | Extra environment variables merged into spawned child processes (`CLERC_MCP=1`, `NO_COLOR=1`). |
+| `maxOutput`    | `number`                                                        | `50_000`                                | Maximum characters returned per tool call before truncation.                                   |
+| `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                       | Hook receiving the `McpServer` and `CliModel` to register extra prompts, resources, or tools.  |
 
 ## `meta.mcp` Reference
 

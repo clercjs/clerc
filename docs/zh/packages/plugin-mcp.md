@@ -99,16 +99,15 @@ await app.runMain();
 
 ## `McpOptions` 配置项
 
-| 配置项         | 类型                                                            | 默认值                            | 说明                                                                            |
-| -------------- | --------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------- |
-| `instructions` | `string \| ((model: CliModel) => string)`                       | `model.meta.description`          | 初始化时发送给 MCP 客户端的服务使用说明。                                       |
-| `exclude`      | `readonly string[]`                                             | `[]`                              | 要隐藏的命令名称或路径（同时隐藏其子命令）。                                    |
-| `globalFlags`  | `boolean`                                                       | `true`                            | 是否在各工具的输入 Schema 中包含全局选项。                                      |
-| `execute`      | `"spawn" \| "inline" \| Runner`                                 | `"spawn"`                         | 命令执行方式：子进程（`"spawn"`）、进程内（`"inline"`）或自定义 `Runner` 函数。 |
-| `bin`          | `readonly string[]`                                             | 当前运行时、`execArgv` 与入口脚本 | `"spawn"` 模式启动子进程及 `--print-config` 输出使用的命令。                    |
-| `env`          | `Readonly<Record<string, string>>`                              | `{}`                              | 合并到 `"spawn"` 子进程的额外环境变量（默认注入 `CLERC_MCP=1`、`NO_COLOR=1`）。 |
-| `maxOutput`    | `number`                                                        | `50_000`                          | 每次工具调用返回的最大字符数，超出时截断。                                      |
-| `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                 | 接收 `McpServer` 与 `CliModel`，用于注册额外的工具、资源或提示词。              |
+| 配置项         | 类型                                                            | 默认值                            | 说明                                                                 |
+| -------------- | --------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------- |
+| `instructions` | `string \| ((model: CliModel) => string)`                       | `model.meta.description`          | 初始化时发送给 MCP 客户端的服务使用说明。                            |
+| `exclude`      | `readonly string[]`                                             | `[]`                              | 要隐藏的命令名称或路径（同时隐藏其子命令）。                         |
+| `globalFlags`  | `boolean`                                                       | `true`                            | 是否在各工具的输入 Schema 中包含全局选项。                           |
+| `bin`          | `readonly string[]`                                             | 当前运行时、`execArgv` 与入口脚本 | 启动子进程执行命令及 `--print-config` 输出使用的命令。               |
+| `env`          | `Readonly<Record<string, string>>`                              | `{}`                              | 合并到子进程的额外环境变量（默认注入 `CLERC_MCP=1`、`NO_COLOR=1`）。 |
+| `maxOutput`    | `number`                                                        | `50_000`                          | 每次工具调用返回的最大字符数，超出时截断。                           |
+| `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                 | 接收 `McpServer` 与 `CliModel`，用于注册额外的工具、资源或提示词。   |
 
 ## `meta.mcp` 元数据
 
