@@ -1,11 +1,12 @@
 import type { PropType, VNodeChild } from "vue";
 import { defineComponent, h } from "vue";
 
-type SocialKind = "github" | "x" | "web" | "bluesky" | "sponsor";
+type SocialKind =
+  "github" | "x" | "web" | "bluesky" | "npm" | "telegram" | "sponsor";
 
 interface SocialLink {
   readonly kind: SocialKind;
-  readonly label: string;
+  readonly label: string | { readonly en: string; readonly zh: string };
   readonly href: string;
 }
 
@@ -32,12 +33,13 @@ const MEMBERS: readonly TeamMember[] = [
     bio: "Never say never.",
     links: [
       { kind: "github", label: "GitHub", href: "https://github.com/so1ve" },
-      { kind: "x", label: "X", href: "https://twitter.com/so1v3" },
+      { kind: "x", label: "X", href: "https://x.com/so1v3" },
       {
         kind: "bluesky",
         label: "Bluesky",
         href: "https://bsky.app/profile/so1ve.dev",
       },
+      { kind: "npm", label: "npm", href: "https://npmjs.com/~so1ve" },
       { kind: "web", label: "mk1.io", href: "https://mk1.io" },
     ],
   },
@@ -55,6 +57,28 @@ const MEMBERS: readonly TeamMember[] = [
       { kind: "github", label: "GitHub", href: "https://github.com/caelyreth" },
       { kind: "x", label: "X", href: "https://x.com/caelyreth" },
       { kind: "sponsor", label: "Ko-fi", href: "https://ko-fi.com/caelyreth" },
+      {
+        kind: "sponsor",
+        label: { en: "Afdian", zh: "爱发电" },
+        href: "https://ifdian.net/a/caelyreth",
+      },
+    ],
+  },
+  {
+    name: "Lockinwize Lolite",
+    handle: "@mzwing",
+    github: "https://github.com/mzwing",
+    avatar: "https://avatars.githubusercontent.com/u/69132261?v=4",
+    role: {
+      en: "Author of @clerc/plugin-mcp",
+      zh: "@clerc/plugin-mcp 作者",
+    },
+    bio: "Every moment we spent together is well worth recalling.",
+    links: [
+      { kind: "github", label: "GitHub", href: "https://github.com/mzwing" },
+      { kind: "x", label: "X", href: "https://x.com/moemzwing" },
+      { kind: "telegram", label: "Telegram", href: "https://t.me/mzwing" },
+      { kind: "web", label: "mzwing.eu.org", href: "https://mzwing.eu.org" },
     ],
   },
 ];
@@ -87,6 +111,21 @@ function renderSocialIcon(kind: SocialKind): VNodeChild {
       return h("svg", { ...base, fill: "currentColor" }, [
         h("path", {
           d: "M3.55 2.04C5.34 3.38 7.26 6.1 8 7.62c.74-1.52 2.66-4.24 4.45-5.58 1.3-.97 3.4-1.72 3.4.68 0 .48-.28 4.02-.44 4.6-.56 2-2.62 2.51-4.46 2.2 3.2.54 4.02 2.34 2.26 4.14-3.34 3.42-4.8-.86-5.17-1.95-.07-.2-.1-.3-.04-.3.06 0 .03.1-.04.3-.37 1.09-1.83 5.37-5.17 1.95-1.76-1.8-.94-3.6 2.26-4.14-1.84.31-3.9-.2-4.46-2.2-.16-.58-.44-4.12-.44-4.6 0-2.4 2.1-1.65 3.4-.68Z",
+        }),
+      ]);
+    }
+    case "npm": {
+      return h("svg", { ...base, fill: "currentColor" }, [
+        h("path", {
+          "fill-rule": "evenodd",
+          "d": "M1.2 0C.54 0 0 .54 0 1.2v13.6c0 .66.54 1.2 1.2 1.2h13.6c.66 0 1.2-.54 1.2-1.2V1.2c0-.66-.54-1.2-1.2-1.2H1.2Zm2.2 3.5h9.2v9.2h-2.3V5.8H8v6.9H3.4V3.5Z",
+        }),
+      ]);
+    }
+    case "telegram": {
+      return h("svg", { ...base, viewBox: "0 0 24 24", fill: "currentColor" }, [
+        h("path", {
+          d: "M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z",
         }),
       ]);
     }
@@ -205,7 +244,17 @@ export const TeamPage = defineComponent({
                       rel: "noreferrer",
                       class: "clerc-member-link",
                     },
-                    [renderSocialIcon(link.kind), h("span", link.label)],
+                    [
+                      renderSocialIcon(link.kind),
+                      h(
+                        "span",
+                        typeof link.label === "string"
+                          ? link.label
+                          : isZh
+                            ? link.label.zh
+                            : link.label.en,
+                      ),
+                    ],
                   ),
                 ),
               ),
