@@ -1,6 +1,6 @@
 {
   "name": "@clerc/ui",
-  "version": "2.0.0-beta.5",
+  "version": "2.0.0-beta.6",
   "author": "Ray <i@mk1.io> (https://github.com/so1ve)",
   "type": "module",
   "description": "Clerc editorial terminal UI kit: aligned logger, boxes, spinners, and interactive prompts built on @clack/core.",
