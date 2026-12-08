@@ -651,7 +651,7 @@ function compileSingleFlagEntry(
   };
 }
 
-const flagToArgvSpec = (flag: FlagDescriptor): ArgvFlagSpec => ({
+export const flagToArgvSpec = (flag: FlagDescriptor): ArgvFlagSpec => ({
   key: flag.name,
   kind: flag.kind,
   short: flag.short,

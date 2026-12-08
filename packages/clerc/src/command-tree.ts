@@ -1,6 +1,6 @@
 import type { ArgDescriptor } from "./args";
 import type { Command } from "./command";
-import { InvalidSchemaError } from "./errors";
+import { InvalidSchemaError, UnknownCommandError } from "./errors";
 import type { FlagConstraint, FlagDescriptor } from "./flags";
 import type { ScanCallback, ScanResult } from "./parser";
 import { DOUBLE_DASH } from "./parser";
@@ -27,11 +27,28 @@ export interface CommandNode {
 export interface CommandTree {
   readonly root: CommandNode;
   findNode: (path: readonly string[]) => CommandNode | undefined;
+  findDeepestParentPath: (path: readonly string[]) => readonly string[];
   listChildren: (node?: CommandNode) => readonly CommandNode[];
   listVisibleChildren: (node?: CommandNode) => readonly CommandNode[];
   walkCommands: () => readonly (CommandNode & {
     readonly command: Command;
   })[];
+}
+
+export function resolveCommandNode(
+  tree: CommandTree,
+  commandPath: readonly string[],
+): CommandNode {
+  const node =
+    commandPath.length === 0 ? tree.root : tree.findNode(commandPath);
+  if (!node) {
+    throw new UnknownCommandError(
+      commandPath.join(" "),
+      tree.findDeepestParentPath(commandPath),
+    );
+  }
+
+  return node;
 }
 
 export interface GetCommandFlagsOptions {

@@ -1,4 +1,5 @@
 import {
+  ClercError,
   InvalidSchemaError,
   MissingRequiredArgumentError,
   UnexpectedArgumentError,
@@ -400,6 +401,87 @@ export async function resolveExplicitArgs(
   return { args, provided };
 }
 
+function validateKnownArgNames(
+  descriptors: readonly ArgDescriptor[],
+  inputArgs?: Readonly<Record<string, unknown>>,
+): void {
+  if (!inputArgs) {
+    return;
+  }
+  const known = new Set(descriptors.map((item) => item.name));
+  for (const [name, value] of Object.entries(inputArgs)) {
+    if (value !== undefined && !known.has(name)) {
+      throw new ValidationError(name, value, [
+        { message: `unknown argument '${name}'` },
+      ]);
+    }
+  }
+}
+
+function serializeArgSlice(
+  defs: readonly ArgDescriptor[],
+  inputArgs?: Readonly<Record<string, unknown>>,
+): { readonly values: string[]; readonly owners: ArgDescriptor[] } {
+  const values: string[] = [];
+  const owners: ArgDescriptor[] = [];
+  let missing: string | undefined;
+
+  for (const arg of defs) {
+    const value =
+      inputArgs && Object.hasOwn(inputArgs, arg.name)
+        ? inputArgs[arg.name]
+        : undefined;
+    if (value === undefined) {
+      missing ??= arg.name;
+
+      continue;
+    }
+    if (arg.isVariadic && !Array.isArray(value)) {
+      throw new ValidationError(arg.token, value, [
+        { message: "expected an array" },
+      ]);
+    }
+    const items = arg.isVariadic ? (value as unknown[]) : [value];
+    if (items.length === 0) {
+      missing ??= arg.name;
+
+      continue;
+    }
+    if (missing !== undefined) {
+      throw new ClercError(`"${arg.name}" cannot be set without "${missing}"`, {
+        code: "ERR_VALIDATION",
+      });
+    }
+    for (const item of items) {
+      values.push(String(item));
+      owners.push(arg);
+    }
+  }
+
+  return { values, owners };
+}
+
+export function serializeArgs(
+  descriptors: readonly ArgDescriptor[],
+  inputArgs?: Readonly<Record<string, unknown>>,
+): {
+  readonly main: readonly string[];
+  readonly after: readonly string[];
+  readonly mainOwners: readonly ArgDescriptor[];
+} {
+  validateKnownArgNames(descriptors, inputArgs);
+  const main = serializeArgSlice(
+    descriptors.filter((arg) => !arg.afterDoubleDash),
+    inputArgs,
+  );
+  const after = serializeArgSlice(
+    descriptors.filter((arg) => arg.afterDoubleDash),
+    inputArgs,
+  );
+
+  return { main: main.values, after: after.values, mainOwners: main.owners };
+}
+
 export async function resolveStructuredArgs(
   compiled: CompiledArgs,
   inputArgs: Readonly<Record<string, unknown>> | undefined,
@@ -408,21 +490,7 @@ export async function resolveStructuredArgs(
   const args: Record<string, unknown> = {};
   const provided = new Set<string>();
   const allItems = [...compiled.main, ...compiled.doubleDash];
-  const byName = new Map(allItems.map((item) => [item.name, item]));
-
-  if (inputArgs) {
-    for (const name of Object.keys(inputArgs)) {
-      const value = inputArgs[name];
-      if (value === undefined) {
-        continue;
-      }
-      if (!byName.has(name)) {
-        throw new ValidationError(name, value, [
-          { message: `unknown argument '${name}'` },
-        ]);
-      }
-    }
-  }
+  validateKnownArgNames(allItems, inputArgs);
 
   for (const item of allItems) {
     if (

@@ -1,6 +1,19 @@
+import { createMemoryTerminal } from "@clerc/test-utils";
 import { describe, expect, it } from "vitest";
 
-import { InvalidSchemaError, kebabCase } from "../src";
+import type { InvokeInput } from "../src";
+import {
+  ClercError,
+  InvalidSchemaError,
+  Types,
+  UnknownCommandError,
+  UnknownFlagError,
+  ValidationError,
+  cli,
+  command,
+  kebabCase,
+  toArgv,
+} from "../src";
 import { IMPLICIT_FLAG_VALUE, createArgvParser } from "../src/parser";
 
 describe("core argv parser & scanner", () => {
@@ -369,5 +382,414 @@ describe("core argv parser & scanner", () => {
     expect(
       counterParser.parse(["--FOO", "---", "--=bar"]).unknownFlags,
     ).toEqual(["--FOO", "---", "--=bar"]);
+  });
+
+  it("formats parsed results bijectively across flag kinds, unknowns, doubleDash, and stopParsing", () => {
+    const parser = createArgvParser([
+      { key: "verbose", kind: "counter", short: "v" },
+      { key: "cache", kind: "boolean" },
+      { key: "strict", kind: "boolean", negatable: false },
+      { key: "port", kind: "single", short: "p" },
+      { key: "tags", kind: "array", short: "t" },
+      { key: "inspect", kind: "single", short: "I", optionalValue: true },
+    ]);
+
+    const cases: readonly (readonly string[])[] = [
+      [],
+      [
+        "--verbose",
+        "prod",
+        "-vv",
+        "--no-cache",
+        "-p=8080",
+        "-t=v1",
+        "-t",
+        "v2",
+      ],
+      [
+        "--strict=false",
+        "--inspect",
+        "--port=-1",
+        "-",
+        "-5",
+        "--",
+        "--after",
+        "-v",
+      ],
+      ["--inspect=9230", "--port=--flag", "--port=", "--tags=-a", "--tags=k=v"],
+      ["--verbose=0", "--unknown-flag=val", "--extra", "-u", "pos", "--"],
+    ];
+
+    for (const argv of cases) {
+      const parsed = parser.parse(argv);
+      const formatted = parser.format(parsed);
+      const reparsed = parser.parse(formatted);
+
+      expect(reparsed.flags).toEqual(parsed.flags);
+      expect(reparsed.unknown).toEqual(parsed.unknown);
+      expect(reparsed.positionals).toEqual(parsed.positionals);
+      expect(reparsed.doubleDash).toEqual(parsed.doubleDash);
+      expect(reparsed.hasDoubleDash).toBe(parsed.hasDoubleDash);
+      expect(reparsed.stoppedEarly).toBe(parsed.stoppedEarly);
+      expect(parser.format(reparsed)).toEqual(formatted);
+    }
+
+    expect(
+      parser.format({
+        flags: {
+          verbose: 2,
+          cache: true,
+          strict: false,
+          port: 8080,
+          tags: ["a", "b"],
+          inspect: IMPLICIT_FLAG_VALUE,
+        },
+        positionals: ["src", "-5"],
+        doubleDash: ["--watch"],
+      }),
+    ).toEqual([
+      "--verbose=2",
+      "--cache",
+      "--strict=false",
+      "--port=8080",
+      "--tags=a",
+      "--tags=b",
+      "--inspect",
+      "src",
+      "-5",
+      "--",
+      "--watch",
+    ]);
+
+    expect(parser.format({ flags: { tags: [] } })).toEqual([]);
+    expect(parser.format({ hasDoubleDash: true })).toEqual(["--"]);
+
+    // stopParsing round-trips
+    const firstPos = createArgvParser(
+      [{ key: "quiet", kind: "boolean", short: "q" }],
+      { stopParsing: "first-positional" },
+    );
+    const firstParsed = firstPos.parse([
+      "-q",
+      "git",
+      "--status",
+      "-s",
+      "--",
+      "file",
+    ]);
+    const firstFormatted = firstPos.format(firstParsed);
+
+    expect(firstFormatted).toEqual([
+      "--quiet",
+      "git",
+      "--status",
+      "-s",
+      "--",
+      "file",
+    ]);
+    expect(firstPos.parse(firstFormatted)).toMatchObject({
+      flags: firstParsed.flags,
+      positionals: firstParsed.positionals,
+      doubleDash: [],
+      hasDoubleDash: false,
+      stoppedEarly: true,
+    });
+
+    const unknownStop = createArgvParser([{ key: "config", kind: "single" }], {
+      stopParsing: "unknown-flag",
+    });
+    const unknownParsed = unknownStop.parse([
+      "--config",
+      "a.ts",
+      "--watch",
+      "--config",
+      "b.ts",
+    ]);
+    const unknownFormatted = unknownStop.format(unknownParsed);
+
+    expect(unknownFormatted).toEqual([
+      "--config=a.ts",
+      "--watch",
+      "--config",
+      "b.ts",
+    ]);
+    expect(unknownStop.parse(unknownFormatted)).toMatchObject({
+      flags: unknownParsed.flags,
+      positionals: unknownParsed.positionals,
+      stoppedEarly: true,
+    });
+
+    const secondPos = createArgvParser([{ key: "verbose", kind: "boolean" }], {
+      stopParsing: (token) =>
+        token.kind === "positional" && token.positionalCount === 1,
+    });
+    const secondFormatted = secondPos.format({
+      flags: { verbose: true },
+      positionals: ["prod", "app.ts", "--port", "3000"],
+    });
+
+    expect(secondFormatted).toEqual([
+      "--verbose",
+      "prod",
+      "app.ts",
+      "--port",
+      "3000",
+    ]);
+    expect(secondPos.parse(secondFormatted)).toMatchObject({
+      flags: { verbose: true },
+      positionals: ["prod", "app.ts", "--port", "3000"],
+      stoppedEarly: true,
+    });
+
+    // Validation & ambiguity guards
+    expect(() => parser.format({ flags: { nope: true } })).toThrow(
+      UnknownFlagError,
+    );
+    expect(() => parser.format({ flags: { cache: "yes" } })).toThrow(
+      ValidationError,
+    );
+    expect(() => parser.format({ flags: { verbose: -1 } })).toThrow(
+      ValidationError,
+    );
+    expect(() => parser.format({ flags: { tags: "one" } })).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      parser.format({ flags: { port: IMPLICIT_FLAG_VALUE } }),
+    ).toThrow(ValidationError);
+    expect(() => parser.format({ positionals: ["--force"] })).toThrow(
+      ClercError,
+    );
+    expect(() => parser.format({ positionals: ["--"] })).toThrow(ClercError);
+    expect(() =>
+      firstPos.format({ positionals: ["git", "--status"], doubleDash: ["x"] }),
+    ).toThrow(ClercError);
+    expect(() => unknownStop.format({ unknown: { foo: true } })).toThrow(
+      ClercError,
+    );
+  });
+
+  it("serializes structured InvokeInput via app.toArgv() and toArgv(model, input) with full run() bijection", async () => {
+    const records: unknown[] = [];
+    const app = cli("[first] [second]", {
+      name: "demo",
+      version: "1.0.0",
+      flags: {
+        verbose: { type: Types.Counter, short: "v" },
+      },
+      run(ctx) {
+        records.push({
+          path: ctx.commandPath,
+          args: ctx.args,
+          flags: ctx.flags,
+          doubleDash: ctx.raw.doubleDash,
+        });
+      },
+      commands: [
+        command("remote add <name> [urls...]", {
+          aliases: "ra",
+          flags: {
+            force: Boolean,
+            depth: Number,
+            tags: { type: String, multiple: true },
+            dryRun: { type: Boolean, default: true },
+            color: { type: String, implicitValue: "always" },
+          },
+          run(ctx) {
+            records.push({
+              path: ctx.commandPath,
+              args: ctx.args,
+              flags: ctx.flags,
+              doubleDash: ctx.raw.doubleDash,
+            });
+          },
+        }),
+        command("run <script> -- [args...]", {
+          run(ctx) {
+            records.push({
+              path: ctx.commandPath,
+              args: ctx.args,
+              flags: ctx.flags,
+              doubleDash: ctx.raw.doubleDash,
+            });
+          },
+        }),
+        command("exec <cmd> --", {
+          run(ctx) {
+            records.push({
+              path: ctx.commandPath,
+              args: ctx.args,
+              flags: ctx.flags,
+              doubleDash: ctx.raw.doubleDash,
+            });
+          },
+        }),
+        command("wrap <cmd> [rest...]", {
+          stopParsing: "first-positional",
+          flags: { quiet: Boolean },
+          run(ctx) {
+            records.push({
+              path: ctx.commandPath,
+              args: ctx.args,
+              flags: ctx.flags,
+              doubleDash: ctx.raw.doubleDash,
+            });
+          },
+        }),
+        command("dev [args...]", {
+          stopParsing: "unknown-flag",
+          flags: { config: String },
+          run(ctx) {
+            records.push({
+              path: ctx.commandPath,
+              args: ctx.args,
+              flags: ctx.flags,
+              doubleDash: ctx.raw.doubleDash,
+            });
+          },
+        }),
+        command("build", { aliases: "b", run() {} }),
+      ],
+    });
+    const model = app.buildModel();
+
+    const roundTripCases: readonly InvokeInput[] = [
+      {
+        commandPath: ["remote", "add"],
+        args: { name: "origin", urls: ["https://a", "https://b"] },
+        flags: {
+          verbose: 2,
+          force: true,
+          depth: -1,
+          tags: ["x", "y"],
+          dryRun: false,
+          color: IMPLICIT_FLAG_VALUE,
+        },
+      },
+      {
+        commandPath: ["remote", "add"],
+        args: { name: "-flag-like", urls: [] },
+        flags: { color: "never" },
+      },
+      {
+        commandPath: ["run"],
+        args: { script: "build", args: ["--watch", "-v"] },
+      },
+      {
+        commandPath: ["exec"],
+        args: { cmd: "-" },
+        doubleDash: ["--version", "-v"],
+      },
+      {
+        commandPath: ["wrap"],
+        args: { cmd: "git", rest: ["--status", "-s"] },
+        flags: { quiet: true },
+      },
+      {
+        commandPath: ["dev"],
+        args: { args: ["--port", "3000", "--config", "inner"] },
+        flags: { config: "outer.ts" },
+      },
+      {
+        commandPath: ["dev"],
+        args: { args: ["--config", "literal"] },
+      },
+      {
+        commandPath: [],
+        args: { first: "build", second: "extra" },
+      },
+      {
+        commandPath: [],
+        args: { first: "b" },
+      },
+      {
+        commandPath: [],
+        args: { first: "--force" },
+      },
+      {
+        commandPath: [],
+        args: { first: "-5" },
+      },
+    ];
+
+    for (const input of roundTripCases) {
+      const fromApp = app.toArgv(input);
+      const fromModel = toArgv(model, input);
+
+      expect(fromApp).toEqual(fromModel);
+
+      records.length = 0;
+      const runRes = await app.run(fromApp, {
+        terminal: createMemoryTerminal(),
+      });
+      const invokeRes = await app.invoke(input, {
+        terminal: createMemoryTerminal(),
+      });
+
+      expect(runRes.ok).toBeTruthy();
+      expect(invokeRes.ok).toBeTruthy();
+      expect(records[0]).toMatchObject({
+        path: (records[1] as any).path,
+        args: (records[1] as any).args,
+        flags: (records[1] as any).flags,
+      });
+    }
+
+    // Alias paths normalize to canonical fullPath and builtin flags work
+    expect(
+      app.toArgv({ commandPath: ["remote", "ra"], args: { name: "x" } }),
+    ).toEqual(["remote", "add", "x"]);
+    expect(app.toArgv({ commandPath: [], flags: { help: true } })).toEqual([
+      "--help",
+    ]);
+    expect(app.toArgv({ commandPath: [], flags: { version: true } })).toEqual([
+      "--version",
+    ]);
+
+    // Numeric short flag triggers separator on matching positional
+    const numShortApp = cli("[val]", {
+      flags: { level: { type: Boolean, short: "5" } },
+      run() {},
+    });
+
+    expect(
+      numShortApp.toArgv({ commandPath: [], args: { val: "-5" } }),
+    ).toEqual(["--", "-5"]);
+
+    // Error guards
+    expect(() => app.toArgv({ commandPath: ["missing"] })).toThrow(
+      UnknownCommandError,
+    );
+    expect(() =>
+      app.toArgv({ commandPath: [], args: { unknown: "x" } }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      app.toArgv({ commandPath: [], args: { second: "x" } }),
+    ).toThrow('"second" cannot be set without "first"');
+    expect(() =>
+      app.toArgv({ commandPath: ["run"], args: { script: "--force" } }),
+    ).toThrow('"script" cannot start with "-"');
+    expect(() =>
+      app.toArgv({
+        commandPath: ["run"],
+        args: { script: "build", args: ["a"] },
+        doubleDash: ["b"],
+      }),
+    ).toThrow(ClercError);
+    expect(() =>
+      app.toArgv({
+        commandPath: ["remote", "add"],
+        args: { name: "origin", urls: "not-array" },
+      }),
+    ).toThrow(ValidationError);
+
+    const ddCollide = cli("[first] -- [rest...]", {
+      commands: [command("build", { run() {} })],
+      run() {},
+    });
+
+    expect(() =>
+      ddCollide.toArgv({ commandPath: [], args: { first: "build" } }),
+    ).toThrow("collides with a subcommand");
   });
 });

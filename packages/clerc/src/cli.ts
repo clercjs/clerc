@@ -22,6 +22,7 @@ import { validateChecks } from "./check";
 import type { Command, CommandItem, NonEmptySpec } from "./command";
 import { COMMAND_ID, COMMAND_NODE, flattenCommands } from "./command";
 import type { CommandNode } from "./command-tree";
+import { resolveCommandNode } from "./command-tree";
 import type { CompiledCli, CompiledNodeRuntime } from "./compile";
 import { compileCli, formatCliVersion } from "./compile";
 import {
@@ -58,6 +59,7 @@ import type {
   Middleware,
 } from "./middleware";
 import type { StopParsingOption } from "./parser";
+import { formatCommandArgv } from "./parser";
 import { createTerminal } from "./terminal";
 import type {
   CliContext,
@@ -171,6 +173,7 @@ export interface Cli {
     input: InvokeInput,
     options?: RunOptions,
   ) => Promise<RunResult>;
+  readonly toArgv: (input: InvokeInput) => string[];
   readonly runMain: (
     argv?: readonly string[],
     options?: RunOptions,
@@ -679,16 +682,7 @@ export function cli(
 
     try {
       const { commandPath } = input;
-      const node =
-        commandPath.length === 0
-          ? compiledCli.tree.root
-          : compiledCli.tree.findNode(commandPath);
-      if (!node) {
-        throw new UnknownCommandError(
-          commandPath.join(" "),
-          compiledCli.tree.findDeepestParentPath(commandPath),
-        );
-      }
+      const node = resolveCommandNode(compiledCli.tree, commandPath);
 
       ctx.commandPath = node.fullPath;
       runtime = getRuntime(node);
@@ -734,9 +728,18 @@ export function cli(
     }
   }
 
+  function toArgv(input: InvokeInput): string[] {
+    const compiledCli = ensureCompiled();
+    const node = resolveCommandNode(compiledCli.tree, input.commandPath);
+    const runtime = compiledCli.runtimes.get(node)!;
+
+    return formatCommandArgv(node, runtime.parser, input);
+  }
+
   return {
     run,
     invoke,
+    toArgv,
     async runMain(argv, runOpts) {
       const result = await run(argv, runOpts);
       if (!result.ok) {

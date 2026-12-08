@@ -137,6 +137,7 @@ export type {
 export { middleware } from "./middleware";
 export type {
   ArgvFlagSpec,
+  ArgvFormatInput,
   ArgvParseResult,
   ArgvParser,
   ArgvParserOptions,
@@ -153,6 +154,7 @@ export {
   IMPLICIT_FLAG_VALUE,
   createArgvParser,
   parseBooleanLiteral,
+  toArgv,
 } from "./parser";
 export type {
   ArrayConstraintOptions,

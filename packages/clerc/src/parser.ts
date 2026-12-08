@@ -1,6 +1,16 @@
-import { InvalidSchemaError } from "./errors";
+import { serializeArgs } from "./args";
+import type { CommandNode } from "./command-tree";
+import { getCommandFlags, resolveCommandNode } from "./command-tree";
+import {
+  ClercError,
+  InvalidSchemaError,
+  UnknownFlagError,
+  ValidationError,
+} from "./errors";
+import { flagToArgvSpec } from "./flags";
 import type { FlagKind } from "./schema";
-import { camelCase, kebabCase } from "./utils";
+import type { CliModel, InvokeInput } from "./types";
+import { camelCase, formatFlagName, kebabCase } from "./utils";
 
 export const DOUBLE_DASH = "--";
 export const IMPLICIT_FLAG_VALUE = Symbol("clerc.implicitFlagValue");
@@ -63,6 +73,14 @@ export interface ArgvParseResult {
   readonly invalidValues: readonly InvalidFlagValue[];
 }
 
+export interface ArgvFormatInput {
+  readonly flags?: Readonly<Record<string, unknown>>;
+  readonly positionals?: readonly string[];
+  readonly doubleDash?: readonly string[];
+  readonly hasDoubleDash?: boolean;
+  readonly unknown?: Readonly<Record<string, RawInputType>>;
+}
+
 export type ScanCallback = (arg: string, index: number) => boolean;
 
 export interface ScanResult {
@@ -76,6 +94,7 @@ export interface ArgvParser {
     onPositional: ScanCallback,
     startIndex?: number,
   ) => ScanResult;
+  readonly format: (input?: ArgvFormatInput) => string[];
 }
 
 interface CompiledFlag {
@@ -86,6 +105,7 @@ interface CompiledFlag {
 }
 
 interface LookupTables {
+  readonly byKey: ReadonlyMap<string, CompiledFlag>;
   readonly byName: Record<string, CompiledFlag>;
   readonly byShortCode: (CompiledFlag | undefined)[] | undefined;
   readonly byShortExtra: Record<string, CompiledFlag> | undefined;
@@ -110,6 +130,14 @@ const hasNoPrefix = (name: string): boolean =>
   name.charCodeAt(0) === CHAR_N &&
   name.charCodeAt(1) === CHAR_O &&
   name.charCodeAt(2) === CHAR_DASH;
+
+const dashPrefixChar = (token: string): number =>
+  token.length >= 2 && token.charCodeAt(0) === CHAR_DASH
+    ? token.charCodeAt(1)
+    : 0;
+
+const sameList = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
 
 export function parseBooleanLiteral(raw: string): boolean | undefined {
   if (raw === "true" || raw === "1") {
@@ -168,6 +196,7 @@ function registerNameVariants(
 }
 
 function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
+  const byKey = new Map<string, CompiledFlag>();
   const byName: Record<string, CompiledFlag> = Object.create(null);
   let byShortCode: (CompiledFlag | undefined)[] | undefined;
   let byShortExtra: Record<string, CompiledFlag> | undefined;
@@ -200,6 +229,7 @@ function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
       optionalValue: kind === "single" && Boolean(spec.optionalValue),
     };
 
+    byKey.set(key, entry);
     registerNameVariants(byName, key, entry, "name");
 
     if (spec.aliases) {
@@ -237,7 +267,7 @@ function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
     }
   }
 
-  return { byName, byShortCode, byShortExtra };
+  return { byKey, byName, byShortCode, byShortExtra };
 }
 
 export function createArgvParser(
@@ -250,12 +280,17 @@ export function createArgvParser(
   const stopPredicate =
     typeof stopParsing === "function" ? stopParsing : undefined;
   const scanSkip = scanIgnore?.length ? new Set(scanIgnore) : undefined;
-  const { byName, byShortCode, byShortExtra } = buildLookupTables(specs);
+  const { byKey, byName, byShortCode, byShortExtra } = buildLookupTables(specs);
+
+  const lookupShort = (ch: string, code: number): CompiledFlag | undefined =>
+    code < 128 ? byShortCode?.[code] : byShortExtra?.[ch];
+
+  const isShortStart = (code: number, ch: string): boolean =>
+    isLetter(code) || lookupShort(ch, code) !== undefined;
 
   function isKnownShortToken(token: string): boolean {
     for (let j = 1; j < token.length; j++) {
-      const code = token.charCodeAt(j);
-      const flag = code < 128 ? byShortCode?.[code] : byShortExtra?.[token[j]];
+      const flag = lookupShort(token[j], token.charCodeAt(j));
       if (flag === undefined) {
         return false;
       }
@@ -269,12 +304,6 @@ export function createArgvParser(
 
     return true;
   }
-
-  const isShortStart = (code: number, ch: string): boolean =>
-    isLetter(code) ||
-    (code < 128
-      ? byShortCode?.[code] !== undefined
-      : byShortExtra?.[ch] !== undefined);
 
   function resolveLongFlag(
     name: string,
@@ -298,12 +327,9 @@ export function createArgvParser(
       return false;
     }
     const next = args[nextIndex];
-    if (next.length < 2 || next.charCodeAt(0) !== CHAR_DASH) {
-      return true;
-    }
-    const c1 = next.charCodeAt(1);
+    const c1 = dashPrefixChar(next);
 
-    return c1 !== CHAR_DASH && !isShortStart(c1, next[1]);
+    return c1 === 0 || (c1 !== CHAR_DASH && !isShortStart(c1, next[1]));
   }
 
   function parse(args: readonly string[]): ArgvParseResult {
@@ -320,22 +346,19 @@ export function createArgvParser(
     let stoppedEarly = false;
     let trailingMissingValueFlag: string | undefined;
 
-    function shouldStop(
+    const shouldStop = (
       kind: StopParsingTokenKind,
       raw: string,
       index: number,
-    ): boolean {
-      if (!stopPredicate) {
-        return false;
-      }
-
-      return stopPredicate({
-        kind,
-        raw,
-        index,
-        positionalCount: positionals.length,
-      });
-    }
+    ): boolean =>
+      Boolean(
+        stopPredicate?.({
+          kind,
+          raw,
+          index,
+          positionalCount: positionals.length,
+        }),
+      );
 
     function stopAt(index: number): void {
       stoppedEarly = true;
@@ -423,10 +446,7 @@ export function createArgvParser(
     for (let i = 0; i < args.length; i++) {
       const current = args[i];
       const curLen = current.length;
-      const c1 =
-        curLen >= 2 && current.charCodeAt(0) === CHAR_DASH
-          ? current.charCodeAt(1)
-          : 0;
+      const c1 = dashPrefixChar(current);
 
       if (c1 !== 0) {
         if (c1 === CHAR_DASH && curLen === 2) {
@@ -504,19 +524,17 @@ export function createArgvParser(
           if (!known) {
             const eq = current.indexOf("=", 1);
             const rawFlag = eq === -1 ? current : current.slice(0, eq);
-            const rawName = rawFlag.slice(1);
             if (!unknownFlags.includes(rawFlag)) {
               unknownFlags.push(rawFlag);
             }
-            unknown[rawName] = eq === -1 ? true : current.slice(eq + 1);
+            unknown[rawFlag.slice(1)] =
+              eq === -1 ? true : current.slice(eq + 1);
 
             continue;
           }
 
           for (let j = 1; j < curLen; j++) {
-            const code = current.charCodeAt(j);
-            const flag =
-              code < 128 ? byShortCode?.[code] : byShortExtra?.[current[j]];
+            const flag = lookupShort(current[j], current.charCodeAt(j));
             if (flag === undefined) {
               break;
             }
@@ -588,10 +606,7 @@ export function createArgvParser(
     while (i < args.length) {
       const current = args[i];
       const curLen = current.length;
-      const c1 =
-        curLen >= 2 && current.charCodeAt(0) === CHAR_DASH
-          ? current.charCodeAt(1)
-          : 0;
+      const c1 = dashPrefixChar(current);
 
       if (c1 !== 0) {
         if (c1 === CHAR_DASH && curLen === 2) {
@@ -622,9 +637,7 @@ export function createArgvParser(
         if (isShortStart(c1, current[1])) {
           let takesNext = false;
           for (let j = 1; j < curLen; j++) {
-            const code = current.charCodeAt(j);
-            const flag =
-              code < 128 ? byShortCode?.[code] : byShortExtra?.[current[j]];
+            const flag = lookupShort(current[j], current.charCodeAt(j));
             if (flag === undefined || scanSkip?.has(flag.key)) {
               return { stoppedAt: i };
             }
@@ -656,5 +669,189 @@ export function createArgvParser(
     return { stoppedAt: i };
   }
 
-  return { parse, scan };
+  function format(input: ArgvFormatInput = {}): string[] {
+    const tokens: string[] = [];
+
+    if (input.flags) {
+      const unknownKeys = Object.keys(input.flags).filter(
+        (key) => input.flags![key] !== undefined && !byKey.has(key),
+      );
+      if (unknownKeys.length > 0) {
+        throw new UnknownFlagError(unknownKeys);
+      }
+
+      for (const spec of byKey.values()) {
+        const value = Object.hasOwn(input.flags, spec.key)
+          ? input.flags[spec.key]
+          : undefined;
+        if (value === undefined) {
+          continue;
+        }
+
+        const flagName = formatFlagName(spec.key);
+        if (spec.kind === "boolean") {
+          if (typeof value !== "boolean") {
+            throw new ValidationError(flagName, value, [
+              { message: INVALID_BOOL_MSG },
+            ]);
+          }
+          tokens.push(value ? flagName : `${flagName}=false`);
+        } else if (spec.kind === "counter") {
+          if (
+            typeof value !== "number" ||
+            !Number.isInteger(value) ||
+            value < 0
+          ) {
+            throw new ValidationError(flagName, value, [
+              { message: INVALID_COUNTER_MSG },
+            ]);
+          }
+          tokens.push(`${flagName}=${value}`);
+        } else if (spec.kind === "array") {
+          if (!Array.isArray(value)) {
+            throw new ValidationError(flagName, value, [
+              { message: "expected an array" },
+            ]);
+          }
+          for (const item of value) {
+            tokens.push(`${flagName}=${String(item)}`);
+          }
+        } else if (value === IMPLICIT_FLAG_VALUE) {
+          if (!spec.optionalValue) {
+            throw new ValidationError(flagName, value, [
+              { message: "option does not accept an implicit value" },
+            ]);
+          }
+          tokens.push(flagName);
+        } else {
+          tokens.push(`${flagName}=${String(value)}`);
+        }
+      }
+    }
+
+    const unknownEntries = Object.entries(input.unknown ?? {}).filter(
+      ([, value]) => value !== undefined,
+    );
+    for (const [key, value] of unknownEntries) {
+      const prefix = formatFlagName(key);
+      tokens.push(value === true ? prefix : `${prefix}=${String(value)}`);
+    }
+
+    const positionals = input.positionals ?? [];
+    const doubleDash = input.doubleDash ?? [];
+    const hasDoubleDash = input.hasDoubleDash ?? doubleDash.length > 0;
+    tokens.push(...positionals);
+    if (hasDoubleDash) {
+      tokens.push(DOUBLE_DASH, ...doubleDash);
+    }
+
+    const check = parse(tokens);
+    if (
+      !sameList(check.positionals, positionals) ||
+      check.hasDoubleDash !== hasDoubleDash ||
+      !sameList(check.doubleDash, doubleDash)
+    ) {
+      throw new ClercError(
+        'cannot format arguments into an unambiguous argv (check leading "-" positionals, "--", or stopParsing)',
+        { code: "ERR_VALIDATION" },
+      );
+    }
+    if (
+      Object.keys(check.unknown).length !== unknownEntries.length ||
+      unknownEntries.some(([key, value]) => {
+        const parsedKey = key.length === 1 ? key : camelCase(key);
+
+        return check.unknown[parsedKey] !== (value === false ? "false" : value);
+      })
+    ) {
+      throw new ClercError(
+        "cannot format unknown flags into an unambiguous argv",
+        { code: "ERR_VALIDATION" },
+      );
+    }
+
+    return tokens;
+  }
+
+  return { parse, scan, format };
+}
+
+export function formatCommandArgv(
+  node: CommandNode,
+  parser: ArgvParser,
+  input: InvokeInput,
+): string[] {
+  const { main, after, mainOwners } = serializeArgs(node.args, input.args);
+  const rawDoubleDash = input.doubleDash ?? [];
+  if (after.length > 0 && rawDoubleDash.length > 0) {
+    throw new ClercError(
+      'cannot specify both post-"--" arguments and "doubleDash"',
+      { code: "ERR_VALIDATION" },
+    );
+  }
+
+  const doubleDash = after.length > 0 ? after : rawDoubleDash;
+  const hasDoubleDashSpec =
+    node.args.some((arg) => arg.afterDoubleDash) ||
+    Boolean(node.command?.argTokens.includes(DOUBLE_DASH));
+  const flagTokens = parser.format({ flags: input.flags });
+  const collides =
+    main.length > 0 &&
+    (node.children.has(main[0]) || node.aliasIndex.has(main[0]));
+
+  const check = parser.parse([...flagTokens, ...main]);
+  const mainUnambiguous =
+    !collides &&
+    sameList(check.positionals, main) &&
+    (doubleDash.length === 0 || !check.stoppedEarly);
+
+  if (mainUnambiguous) {
+    return [
+      ...node.fullPath,
+      ...flagTokens,
+      ...main,
+      ...(doubleDash.length > 0 ? [DOUBLE_DASH, ...doubleDash] : []),
+    ];
+  }
+
+  if (!hasDoubleDashSpec) {
+    return [
+      ...node.fullPath,
+      ...flagTokens,
+      DOUBLE_DASH,
+      ...main,
+      ...doubleDash,
+    ];
+  }
+
+  if (collides) {
+    throw new ClercError(
+      `"${mainOwners[0].name}" cannot be "${main[0]}", it collides with a subcommand`,
+      { code: "ERR_VALIDATION" },
+    );
+  }
+  if (doubleDash.length > 0 && check.stoppedEarly) {
+    throw new ClercError(
+      'cannot format "--" arguments after stopParsing has already stopped',
+      { code: "ERR_VALIDATION" },
+    );
+  }
+
+  const badIdx = main.findIndex((v, i) => check.positionals[i] !== v);
+  const owner = mainOwners[badIdx === -1 ? 0 : badIdx];
+
+  throw new ClercError(
+    `"${owner.name}" cannot start with "-", it would be parsed as a flag`,
+    { code: "ERR_VALIDATION" },
+  );
+}
+
+export function toArgv(model: CliModel, input: InvokeInput): string[] {
+  const node = resolveCommandNode(model.tree, input.commandPath);
+  const parser = createArgvParser(
+    getCommandFlags(model, node, { includeBuiltins: true }).map(flagToArgvSpec),
+    { stopParsing: node.command?.stopParsing },
+  );
+
+  return formatCommandArgv(node, parser, input);
 }
