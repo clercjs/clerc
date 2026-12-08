@@ -1,7 +1,7 @@
 ![Clerc Card](.github/assets/ClercCard.png)
 
 <p align="center">
-  <a target="_blank" href="https://clerc.so1ve.dev" noreferrer noopener>Clerc</a> is a typed CLI framework for Node.js 24+ (ESM).
+  Typed CLI framework for Node.js 24+ (ESM). Define commands once for parsing, TypeScript types, help output, shell completions, and MCP.
 </p>
 
 <div align="center">
@@ -11,15 +11,11 @@
 [![Downloads/week](https://img.shields.io/npm/dw/clerc.svg)](https://npmjs.org/package/clerc)
 [![License](https://img.shields.io/npm/l/clerc.svg)](https://github.com/clercjs/clerc/blob/main/package.json)
 
+<a href="https://clerc.so1ve.dev">Documentation</a> |
+<a href="https://clerc.so1ve.dev/zh/">中文文档</a> |
+<a href="./examples">Examples</a>
+
 </div>
-
-<hr/>
-
-- Infers `ctx.args` and `ctx.flags` from command signatures (`"deploy <env> [region] -- [extra...]"`) and flag constraints (`oneOf`, `exclusive`, `together`, `atLeastOne`).
-- Composes commands, shared flags, and typed `ctx.state` with plain functions (`cli`, `command`, `middleware`, `group`, `use`).
-- Accepts built-in `Types.*` or any [Standard Schema v1](https://standardschema.dev) validator (Zod, Valibot, ArkType).
-- Includes `--help` output, typo suggestions, a terminal logger, callout boxes, spinners, and interactive prompts (`clerc/prompts`).
-- Tests cleanly in memory with `app.run(argv, { terminal: createMemoryTerminal() })`.
 
 ## Quick Start
 
@@ -31,31 +27,18 @@ pnpm add clerc
 import { Types, cli, command } from "clerc";
 
 const deploy = command("deploy <env> [region]", {
-  aliases: "d",
   description: "Deploy service to target environment",
   args: {
-    env: {
-      type: Types.Enum("staging", "prod"),
-      description: "Target environment",
-    },
-    region: {
-      default: "us-east-1",
-      description: "Cloud region",
-    },
+    env: Types.Enum("staging", "prod"),
+    region: { default: "us-east-1" },
   },
   flags: {
     port: {
       type: Types.Integer({ min: 1, max: 65_535 }),
       short: "p",
       default: 3000,
-      env: "PORT",
-      description: "Server port",
     },
-    dryRun: {
-      type: Boolean,
-      short: "n",
-      description: "Preview without deploying",
-    },
+    dryRun: { type: Boolean, short: "n" },
   },
   run(ctx) {
     // ctx.args.env    -> "staging" | "prod"
@@ -65,141 +48,41 @@ const deploy = command("deploy <env> [region]", {
       `Deploying to ${ctx.args.env} (${ctx.args.region})`,
       `port=${ctx.flags.port}`,
     );
-
-    if (ctx.flags.dryRun) {
-      ctx.log.box.info("Dry run", "No remote resources were modified.");
-    } else {
-      ctx.log.success("Deployment complete");
-    }
+    ctx.log.success(
+      ctx.flags.dryRun ? "Dry run complete" : "Deployment complete",
+    );
   },
 });
 
-const app = cli({
-  name: "acme",
-  version: "2.0.0",
-  description: "Build and deploy TypeScript services",
-  commands: [deploy],
-});
-
-await app.runMain();
+await cli({ name: "acme", version: "2.0.0", commands: [deploy] }).runMain();
 ```
 
-`acme deploy --help`:
+## Highlights
 
-```text
-acme deploy v2.0.0  alias: d
-Deploy service to target environment
-
-USAGE
-  acme deploy [options] <env> [region]
-
-ARGUMENTS
-  <env>                    Target environment  [staging|prod]
-  [region]                 Cloud region  [default: us-east-1]
-
-OPTIONS
-  -p, --port <1..65535>    Server port  [default: 3000] [env: PORT]
-  -n, --dry-run            Preview without deploying
-
-GLOBAL OPTIONS
-  -h, --help               Show help
-```
-
-`acme deply`:
-
-```text
-error unknown command 'deply'
-
-  tip a similar command exists: 'deploy'
-
-      For more information, try 'acme --help'.
-```
-
-## Middleware, Constraints, and Plugins
-
-```ts
-import { completions } from "@clerc/plugin-completions";
-import { mcp } from "@clerc/plugin-mcp";
-import { cli, command, group, middleware, oneOf, use } from "clerc";
-
-const withDb = middleware({
-  flags: [
-    {
-      databaseUrl: {
-        type: String,
-        env: "DATABASE_URL",
-        default: "sqlite://local.db",
-      },
-    },
-    oneOf(
-      { token: { type: String, required: true, env: "ACME_TOKEN" } },
-      { tokenFile: { type: String, required: true, env: "ACME_TOKEN_FILE" } },
-    ),
-  ],
-  async setup(ctx) {
-    const auth = ctx.flags.token ?? (await readTokenFile(ctx.flags.tokenFile));
-    const db = await connectDb(ctx.flags.databaseUrl, auth);
-
-    return { db };
-  },
-  async run(ctx, next) {
-    try {
-      await next();
-    } finally {
-      await ctx.state.db.close();
-    }
-  },
-});
-
-const listUsers = command("users list", {
-  use: [withDb],
-  meta: { mcp: { readOnly: true } },
-  async run(ctx) {
-    const users = await ctx.state.db.query("SELECT id, email FROM users");
-    ctx.log.info(`Found ${users.length} users`);
-  },
-});
-
-const app = cli({
-  name: "acme",
-  version: "2.0.0",
-  commands: [group("Admin", use(withDb, [listUsers])), completions(), mcp()],
-});
-```
-
-## Testing
-
-```ts
-import { createMemoryTerminal } from "clerc";
-import { expect, test } from "vitest";
-
-test("previews staging deploy", async () => {
-  const terminal = createMemoryTerminal({ env: { PORT: "8080" } });
-  const result = await app.run(["deploy", "staging", "-n"], { terminal });
-
-  expect(result.ok).toBe(true);
-  expect(terminal.stdoutText()).toContain("port=8080");
-});
-```
+- **Typed commands and schemas**: Infer `ctx.args` and `ctx.flags` from route signatures, built-in `Types.*`, or any [Standard Schema v1](https://standardschema.dev) validator (Zod, Valibot, ArkType). ([Types](https://clerc.so1ve.dev/guide/types))
+- **Flag constraints**: Compose `oneOf`, `exclusive`, `together`, `atLeastOne`, and cross-field `check()` with TypeScript union narrowing. ([Constraints](https://clerc.so1ve.dev/guide/constraints))
+- **Composable middleware**: Scope shared flags, typed `ctx.state`, pre-validation `resolve()`, and typed `meta` with plain functions. ([Middleware](https://clerc.so1ve.dev/guide/middleware))
+- **Built-in terminal UI**: Help output, typo suggestions, logger, callout boxes, spinners, themes, and interactive prompts (`clerc/prompts`). ([Terminal](https://clerc.so1ve.dev/guide/terminal/logger))
+- **Completions, MCP, and docs**: Generate shell tab completions, expose commands as MCP tools, or emit `man(7)` and Markdown docs from one CLI definition. ([Packages](https://clerc.so1ve.dev/packages/plugin-completions))
+- **In-memory testing**: Run and assert any command with `app.run()` and `createMemoryTerminal()`. ([Testing](https://clerc.so1ve.dev/guide/testing))
 
 ## Packages
 
-| Package                                                              | Description                                                                   |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [`clerc`](./packages/clerc)                                          | Core framework: commands, flags, args, middleware, constraints, help, and UI. |
-| [`@clerc/ui`](./packages/ui)                                         | Terminal UI: logger, callout boxes, spinners, and interactive prompts.        |
-| [`@clerc/theme`](./packages/theme)                                   | Terminal color theme and styling helpers.                                     |
-| [`@clerc/docgen`](./packages/docgen)                                 | Generate `man(7)` pages and Markdown documentation from your CLI.             |
-| [`@clerc/plugin-completions`](./packages/plugin-completions)         | Tab completion scripts for Bash, Zsh, Fish, and PowerShell.                   |
-| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | Expose CLI commands as MCP tools over stdio or Streamable HTTP.               |
-| [`@clerc/plugin-prompts`](./packages/plugin-prompts)                 | Prompt for missing required arguments and flags in interactive TTYs.          |
-| [`@clerc/plugin-update-notifier`](./packages/plugin-update-notifier) | Check npm for newer package versions while commands run.                      |
+| Package                                                              | Version                                                                                                                           | Description                                                                   |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`clerc`](./packages/clerc)                                          | [![npm](https://img.shields.io/npm/v/clerc.svg)](https://npmjs.org/package/clerc)                                                 | Core CLI framework: commands, flags, args, middleware, constraints, and help. |
+| [`@clerc/ui`](./packages/ui)                                         | [![npm](https://img.shields.io/npm/v/@clerc/ui.svg)](https://npmjs.org/package/@clerc/ui)                                         | Terminal UI: logger, callout boxes, spinners, and interactive prompts.        |
+| [`@clerc/theme`](./packages/theme)                                   | [![npm](https://img.shields.io/npm/v/@clerc/theme.svg)](https://npmjs.org/package/@clerc/theme)                                   | Terminal color theme and styling helpers.                                     |
+| [`@clerc/docgen`](./packages/docgen)                                 | [![npm](https://img.shields.io/npm/v/@clerc/docgen.svg)](https://npmjs.org/package/@clerc/docgen)                                 | Generate `man(7)` pages and Markdown documentation from your CLI.             |
+| [`@clerc/plugin-completions`](./packages/plugin-completions)         | [![npm](https://img.shields.io/npm/v/@clerc/plugin-completions.svg)](https://npmjs.org/package/@clerc/plugin-completions)         | Tab completion scripts for Bash, Zsh, Fish, and PowerShell.                   |
+| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | [![npm](https://img.shields.io/npm/v/@clerc/plugin-mcp.svg)](https://npmjs.org/package/@clerc/plugin-mcp)                         | Expose CLI commands as MCP tools over stdio or Streamable HTTP.               |
+| [`@clerc/plugin-prompts`](./packages/plugin-prompts)                 | [![npm](https://img.shields.io/npm/v/@clerc/plugin-prompts.svg)](https://npmjs.org/package/@clerc/plugin-prompts)                 | Prompt for missing required arguments and flags in interactive TTYs.          |
+| [`@clerc/plugin-update-notifier`](./packages/plugin-update-notifier) | [![npm](https://img.shields.io/npm/v/@clerc/plugin-update-notifier.svg)](https://npmjs.org/package/@clerc/plugin-update-notifier) | Check npm for newer package versions while commands run.                      |
 
 ## Documentation
 
-- [clerc.so1ve.dev](https://clerc.so1ve.dev)
-- Examples: [`acme`](./examples/acme) · [`logger`](./examples/logger) · [`bumpp`](./examples/bumpp) · [`greeting`](./examples/greeting)
+Read the full guide with interactive terminal playgrounds at [clerc.so1ve.dev](https://clerc.so1ve.dev), or browse the runnable examples in [`examples/`](./examples) ([`acme`](./examples/acme), [`logger`](./examples/logger), [`bumpp`](./examples/bumpp), [`greeting`](./examples/greeting)).
 
 ## License
 
-[MIT](./LICENSE). Made by [Ray](https://github.com/so1ve).
+[MIT](./LICENSE). Made with ♥️ by [Ray](https://github.com/so1ve) & [Clerc Team](https://clerc.so1ve.dev/members).
