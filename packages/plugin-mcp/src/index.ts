@@ -4,9 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { Command } from "clerc";
 import { command } from "clerc";
 
-import type { RunResult, Runner } from "./runners";
-import { createRunner } from "./runners";
-import { createServer } from "./server";
+import { createServer, spawnCommand } from "./server";
 import { createTools } from "./tools";
 import { serveHttp, serveStdio } from "./transports";
 import type {
@@ -28,14 +26,7 @@ declare module "clerc" {
   }
 }
 
-export type {
-  McpCommandMeta,
-  McpFieldMeta,
-  McpFieldSchema,
-  McpOptions,
-  RunResult,
-  Runner,
-};
+export type { McpCommandMeta, McpFieldMeta, McpFieldSchema, McpOptions };
 
 const PARENT_ONLY_EXEC_ARG_RE = /^--(?:inspect|watch)/;
 
@@ -114,7 +105,7 @@ export const mcp = (options: McpOptions = {}): Command =>
     },
     inheritGlobalFlags: false,
     meta: { mcp: { enabled: false } },
-    async run({ flags, model, run, terminal }) {
+    async run({ flags, model, terminal }) {
       const bin = options.bin ?? resolveDefaultBin();
       const { include, exclude } = flags;
 
@@ -140,9 +131,10 @@ export const mcp = (options: McpOptions = {}): Command =>
         exclude,
         readOnly: flags.readOnly,
       });
-      const runner = createRunner(options, bin, run, flags.cwd);
+      const execute = (argv: string[], signal: AbortSignal) =>
+        spawnCommand(bin, argv, { cwd: flags.cwd, env: options.env, signal });
       const factory = async (): Promise<McpServer> =>
-        createServer(model, tools, options, runner);
+        createServer(model, tools, options, execute);
 
       await (flags.http
         ? serveHttp(factory, flags.port, (url) =>

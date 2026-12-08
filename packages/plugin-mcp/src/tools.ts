@@ -109,6 +109,7 @@ export function createTools(
       annotations: toAnnotations(mcpMeta),
       meta: mcpMeta?.meta,
       ...buildCommandSchema(
+        model,
         node,
         options.globalFlags === false
           ? node.localFlags

@@ -4,8 +4,6 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { CliModel } from "clerc";
 
-import type { Runner } from "./runners";
-
 export interface McpCommandMeta {
   /**
    * Overrides the default visibility, which hides built-in and hidden commands.
@@ -35,13 +33,7 @@ export interface McpOptions {
   readonly exclude?: readonly string[];
   readonly globalFlags?: boolean;
   /**
-   * Runs each tool call in a child process by default; `"inline"` runs it in
-   * the server process.
-   */
-  readonly execute?: "spawn" | "inline" | Runner;
-  /**
-   * Command that launches this CLI for `"spawn"`, defaults to the current
-   * runtime and script.
+   * Command that launches this CLI, defaults to the current runtime and script.
    */
   readonly bin?: readonly string[];
   readonly env?: Readonly<Record<string, string>>;

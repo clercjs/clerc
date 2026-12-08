@@ -8,7 +8,7 @@ await cli({
   name: "fixture",
   version: "0.0.0",
   commands: [
-    mcp({ execute: process.env.INLINE === "1" ? "inline" : "spawn" }),
+    mcp(),
     command("echo [words...]", {
       description: "Print the words",
       run: ({ args }) => console.log(args.words.join(" ")),

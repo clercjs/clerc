@@ -11,9 +11,9 @@ import { describe, expect, it } from "vitest";
 
 import type { McpOptions } from "../src";
 import { mcp } from "../src";
-import { inlineRunner, spawnRunner } from "../src/runners";
 import { buildCommandSchema } from "../src/schema";
-import { createServer, toToolResult } from "../src/server";
+import type { CommandExecutor } from "../src/server";
+import { createServer, spawnCommand, toToolResult } from "../src/server";
 import { createTools } from "../src/tools";
 
 const fixture = fileURLToPath(new URL("./fixtures/cli.ts", import.meta.url));
@@ -84,8 +84,21 @@ function schemaOf(item: Command) {
   const model = cli({ commands: [item] }).buildModel();
   const node = model.tree.findNode(item.name.split(" "))!;
 
-  return buildCommandSchema(node, getCommandFlags(model, node));
+  return buildCommandSchema(model, node, getCommandFlags(model, node));
 }
+
+const runInMemory =
+  (app: Cli): CommandExecutor =>
+  async (argv) => {
+    const terminal = createMemoryTerminal();
+    const { exitCode } = await app.run(argv, { terminal });
+
+    return {
+      stdout: terminal.stdoutText(),
+      stderr: terminal.stderrText(),
+      exitCode,
+    };
+  };
 
 async function connectInMemory(
   app: Cli,
@@ -96,7 +109,7 @@ async function connectInMemory(
     model,
     createTools(model, options),
     options,
-    inlineRunner(app.run),
+    runInMemory(app),
   );
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
@@ -292,8 +305,11 @@ describe("@clerc/plugin-mcp", () => {
 
       expect(
         toJsonSchema(
-          buildCommandSchema(lintNode, getCommandFlags(shadowedModel, lintNode))
-            .inputSchema,
+          buildCommandSchema(
+            shadowedModel,
+            lintNode,
+            getCommandFlags(shadowedModel, lintNode),
+          ).inputSchema,
         ).properties,
       ).toEqual({
         verbose: { type: "boolean", description: "Command verbose" },
@@ -310,6 +326,24 @@ describe("@clerc/plugin-mcp", () => {
       expect(
         execSchema.toArgv({ command: "node", rest: ["--version"] }),
       ).toEqual(["exec", "node", "--version"]);
+
+      const colorSchema = schemaOf(
+        command("paint", {
+          flags: {
+            color: { type: String, implicitValue: "always" },
+          },
+        }),
+      );
+
+      expect(toJsonSchema(colorSchema.inputSchema).properties).toEqual({
+        color: { anyOf: [{ type: "boolean" }, { type: "string" }] },
+      });
+      expect(colorSchema.toArgv({ color: true })).toEqual(["paint", "--color"]);
+      expect(colorSchema.toArgv({ color: false })).toEqual(["paint"]);
+      expect(colorSchema.toArgv({ color: "never" })).toEqual([
+        "paint",
+        "--color=never",
+      ]);
     });
 
     it("guards field collisions, Object.prototype names, throwing Standard Schemas, and BigInt defaults", () => {
@@ -378,7 +412,7 @@ describe("@clerc/plugin-mcp", () => {
       ).toEqual([
         "remote",
         "add",
-        "--force=true",
+        "--force",
         "--depth=-1",
         "--tags=x",
         "--tags=y",
@@ -427,14 +461,18 @@ describe("@clerc/plugin-mcp", () => {
       });
       const model = app.buildModel();
       const node = model.tree.root;
-      const rootSchema = buildCommandSchema(node, getCommandFlags(model, node));
-      const run = inlineRunner(app.run);
+      const rootSchema = buildCommandSchema(
+        model,
+        node,
+        getCommandFlags(model, node),
+      );
+      const run = runInMemory(app);
 
       expect(() => rootSchema.toArgv({ second: "x" })).toThrow(
         '"second" cannot be set without "first"',
       );
 
-      for (const value of ["build", "-5", "--force"]) {
+      for (const value of ["build", "--force", "-f"]) {
         expect(rootSchema.toArgv({ first: value })).toEqual(["--", value]);
         expect(
           JSON.parse(
@@ -442,6 +480,13 @@ describe("@clerc/plugin-mcp", () => {
           ),
         ).toMatchObject({ first: value });
       }
+
+      expect(rootSchema.toArgv({ first: "-5" })).toEqual(["-5"]);
+      expect(
+        JSON.parse(
+          (await run(rootSchema.toArgv({ first: "-5" }), signal)).stdout,
+        ),
+      ).toMatchObject({ first: "-5" });
     });
   });
 
@@ -555,92 +600,44 @@ describe("@clerc/plugin-mcp", () => {
     });
   });
 
-  describe("runners & in-memory server", () => {
-    it("isolates concurrent inline runs, reports errors, and recovers after rejection", async () => {
-      const gate = Promise.withResolvers<void>();
-      const active = Promise.withResolvers<void>();
-      const app = cli({
-        name: "test",
-        version: "0.0.0",
-        commands: [
-          command("sleep <ms>", {
-            args: { ms: Number },
-            async run({ args, terminal }) {
-              if (args.ms === 50) {
-                active.resolve();
-                await gate.promise;
-              }
-              terminal.stdout(`slept ${args.ms}`);
-            },
-          }),
-          command("fail", {
-            run() {
-              throw new Error("boom");
-            },
-          }),
-        ],
-      });
-      const run = inlineRunner(app.run);
+  describe("spawn & in-memory server", () => {
+    it(
+      "spawns child processes with MCP env and aborts cleanly",
+      { timeout: 15_000 },
+      async () => {
+        const bin = [process.execPath, "--import", loader, fixture];
+        const env = { EXTRA: "extra" };
 
-      const slowRun = run(["sleep", "50"], signal);
-      await active.promise;
-      const fastRun = run(["sleep", "0"], signal);
-      gate.resolve();
-      const [slow, fast] = await Promise.all([slowRun, fastRun]);
+        await expect(
+          spawnCommand(bin, ["echo", "hello", "world"], { env, signal }),
+        ).resolves.toEqual({
+          stdout: "hello world\n",
+          stderr: "",
+          exitCode: 0,
+          signal: null,
+        });
+        expect((await spawnCommand(bin, ["env"], { env, signal })).stdout).toBe(
+          "1 1 extra\n",
+        );
+        await expect(
+          spawnCommand(bin, ["fail"], { env, signal }),
+        ).resolves.toEqual({
+          stdout: "partial\n",
+          stderr: "\u001B[31mboom\u001B[39m\n",
+          exitCode: 3,
+          signal: null,
+        });
 
-      expect(slow).toEqual({ stdout: "slept 50\n", stderr: "", exitCode: 0 });
-      expect(fast).toEqual({ stdout: "slept 0\n", stderr: "", exitCode: 0 });
+        const controller = new AbortController();
+        const aborted = spawnCommand(bin, ["sleep", "10000"], {
+          env,
+          signal: controller.signal,
+        });
+        controller.abort();
 
-      await expect(run(["fail"], signal)).resolves.toEqual({
-        stdout: "",
-        stderr: "error boom\n",
-        exitCode: 1,
-      });
-
-      let calls = 0;
-      const flaky = inlineRunner(async (_argv, opts) => {
-        calls += 1;
-        if (calls === 1) {
-          throw new Error("unexpected");
-        }
-        opts?.terminal?.stdout("recovered");
-
-        return { ok: true, exitCode: 0 };
-      });
-
-      await expect(flaky(["a"], signal)).rejects.toThrow("unexpected");
-      await expect(flaky(["b"], signal)).resolves.toEqual({
-        stdout: "recovered\n",
-        stderr: "",
-        exitCode: 0,
-      });
-    });
-
-    it("spawns child processes with MCP env and aborts cleanly", async () => {
-      const run = spawnRunner([process.execPath, "--import", loader, fixture], {
-        EXTRA: "extra",
-      });
-
-      await expect(run(["echo", "hello", "world"], signal)).resolves.toEqual({
-        stdout: "hello world\n",
-        stderr: "",
-        exitCode: 0,
-        signal: null,
-      });
-      expect((await run(["env"], signal)).stdout).toBe("1 1 extra\n");
-      await expect(run(["fail"], signal)).resolves.toEqual({
-        stdout: "partial\n",
-        stderr: "\u001B[31mboom\u001B[39m\n",
-        exitCode: 3,
-        signal: null,
-      });
-
-      const controller = new AbortController();
-      const aborted = run(["sleep", "10000"], controller.signal);
-      controller.abort();
-
-      await expect(aborted).rejects.toThrow(/abort/i);
-    });
+        await expect(aborted).rejects.toThrow(/abort/i);
+      },
+    );
 
     it("lists tools, executes through parser, reports errors, and supports setup()", async () => {
       const client = await connectInMemory(

@@ -1,6 +1,5 @@
 import { once } from "node:events";
 import { createServer as createHttpServer } from "node:http";
-import { Writable } from "node:stream";
 
 import {
   localhostHostValidation,
@@ -15,14 +14,7 @@ import {
 } from "@modelcontextprotocol/server/stdio";
 
 export async function serveStdio(factory: McpServerFactory): Promise<void> {
-  // Inline runs replace process.stdout.write to capture command output, so protocol messages keep the original.
-  const write = process.stdout.write.bind(process.stdout);
-  const stdout = new Writable({
-    write: (chunk: Uint8Array, _encoding, callback) => write(chunk, callback),
-  });
-  process.stdout.on("error", (error: Error) => stdout.destroy(error));
-
-  const transport = new StdioServerTransport(process.stdin, stdout);
+  const transport = new StdioServerTransport();
   startStdio(factory, { transport });
 
   const { onclose } = transport;

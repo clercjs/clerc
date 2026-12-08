@@ -77,9 +77,9 @@ describe("stdio", { timeout: 30_000 }, () => {
     await client.close();
   });
 
-  it("keeps protocol messages out of inline command output", async () => {
-    const client = await connectStdio([fixture, "mcp"], { INLINE: "1" });
-    const slow = client.callTool({ name: "sleep", arguments: { ms: 300 } });
+  it("handles concurrent tool calls over stdio without interfering with protocol messages", async () => {
+    const client = await connectStdio([fixture, "mcp"]);
+    const slow = client.callTool({ name: "sleep", arguments: { ms: 200 } });
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -88,7 +88,7 @@ describe("stdio", { timeout: 30_000 }, () => {
       "fail",
       "sleep",
     ]);
-    expect(textOf(await slow)).toBe("slept 300");
+    expect(textOf(await slow)).toBe("slept 200");
 
     await client.close();
   });

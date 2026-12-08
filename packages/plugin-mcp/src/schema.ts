@@ -4,7 +4,13 @@ import type {
 } from "@modelcontextprotocol/server";
 import { fromJsonSchema } from "@modelcontextprotocol/server";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
-import type { ArgDescriptor, CommandNode, FlagDescriptor } from "clerc";
+import type {
+  ArgDescriptor,
+  CliModel,
+  CommandNode,
+  FlagDescriptor,
+} from "clerc";
+import { IMPLICIT_FLAG_VALUE, toArgv as serializeArgv } from "clerc";
 
 import type { McpFieldSchema } from "./types";
 
@@ -104,56 +110,8 @@ function buildFlagField(flag: FlagDescriptor): JsonSchema {
   );
 }
 
-function serializeFlagArgs(flag: FlagDescriptor, value: unknown): string[] {
-  if (value === undefined || value === null) {
-    return [];
-  }
-  if (flag.kind === "counter") {
-    return [`${flag.target}=${String(value)}`];
-  }
-  if (flag.kind === "array") {
-    return (value as unknown[]).map((item) => `${flag.target}=${String(item)}`);
-  }
-  if (flag.implicitValue !== undefined && typeof value === "boolean") {
-    return value ? [flag.target] : [];
-  }
-
-  return [`${flag.target}=${String(value)}`];
-}
-
-function serializePositionalArgs(
-  positionals: readonly ArgDescriptor[],
-  input: ToolInput,
-  rejectLeadingDash: boolean,
-): string[] {
-  const args: string[] = [];
-  let missing: string | undefined;
-
-  for (const arg of positionals) {
-    const value = isExposedArg(arg) ? input[arg.name] : undefined;
-    if (value === undefined || value === null) {
-      missing ??= arg.name;
-
-      continue;
-    }
-    if (missing !== undefined) {
-      throw new Error(`"${arg.name}" cannot be set without "${missing}"`);
-    }
-    for (const item of [value].flat()) {
-      const text = String(item);
-      if (rejectLeadingDash && text.startsWith("-")) {
-        throw new Error(
-          `"${arg.name}" cannot start with "-", it would be parsed as a flag`,
-        );
-      }
-      args.push(text);
-    }
-  }
-
-  return args;
-}
-
 export function buildCommandSchema(
+  model: CliModel,
   node: CommandNode,
   flags: readonly FlagDescriptor[],
 ): CommandSchema {
@@ -198,12 +156,7 @@ export function buildCommandSchema(
     );
   }
 
-  const mainArgs = node.args.filter((arg) => !arg.afterDoubleDash);
-  const afterArgs = node.args.filter((arg) => arg.afterDoubleDash);
-  const hasDoubleDash =
-    afterArgs.length > 0 || Boolean(node.command?.argTokens.includes("--"));
   const passesRest = node.command?.stopParsing !== undefined;
-
   if (passesRest) {
     define(
       "rest",
@@ -226,22 +179,39 @@ export function buildCommandSchema(
   return {
     inputSchema: fromJsonSchema<ToolInput>(jsonSchema, validator),
     toArgv(input) {
-      const main = serializePositionalArgs(mainArgs, input, hasDoubleDash);
-      const after = serializePositionalArgs(afterArgs, input, false);
-      const needsSeparator =
-        !hasDoubleDash &&
-        (main.some((value) => value.startsWith("-")) ||
-          (main.length > 0 &&
-            (node.children.has(main[0]) || node.aliasIndex.has(main[0]))));
+      const args: Record<string, unknown> = {};
+      for (const arg of node.args) {
+        if (!isExposedArg(arg)) {
+          continue;
+        }
+        const value = input[arg.name];
+        if (value !== undefined && value !== null) {
+          args[arg.name] = value;
+        }
+      }
+
+      const flagValues: Record<string, unknown> = {};
+      for (const flag of visibleFlags) {
+        const value = input[flag.name];
+        if (value === undefined || value === null) {
+          continue;
+        }
+        if (flag.implicitValue !== undefined && typeof value === "boolean") {
+          if (value) {
+            flagValues[flag.name] = IMPLICIT_FLAG_VALUE;
+          }
+
+          continue;
+        }
+        flagValues[flag.name] = value;
+      }
 
       return [
-        ...node.fullPath,
-        ...visibleFlags.flatMap((flag) =>
-          serializeFlagArgs(flag, input[flag.name]),
-        ),
-        ...(needsSeparator ? ["--"] : []),
-        ...main,
-        ...(after.length > 0 ? ["--", ...after] : []),
+        ...serializeArgv(model, {
+          commandPath: node.fullPath,
+          args,
+          flags: flagValues,
+        }),
         ...(passesRest ? ((input.rest as string[] | undefined) ?? []) : []),
       ];
     },
