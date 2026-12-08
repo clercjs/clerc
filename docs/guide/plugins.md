@@ -1,8 +1,8 @@
 ---
-title: Plugins
+title: Reusable Capabilities
 ---
 
-# Plugins
+# Reusable Capabilities
 
 Reusable capabilities in Clerc are plain functions that return a **`Middleware`**, a **`Command`**, or **`Command[]`**:
 

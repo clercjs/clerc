@@ -1,8 +1,8 @@
 ---
-title: 插件
+title: 可复用能力
 ---
 
-# 插件
+# 可复用能力
 
 在 Clerc 中，可复用能力就是返回 **`Middleware`**、**`Command`** 或 **`Command[]`** 的普通函数：
 

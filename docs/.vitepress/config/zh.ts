@@ -21,7 +21,7 @@ const sidebar: DefaultTheme.Config["sidebar"] = [
       { text: "约束", link: "/zh/guide/constraints" },
       { text: "中间件", link: "/zh/guide/middleware" },
       { text: "上下文", link: "/zh/guide/context" },
-      { text: "插件", link: "/zh/guide/plugins" },
+      { text: "可复用能力", link: "/zh/guide/plugins" },
     ],
   },
   {
