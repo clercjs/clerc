@@ -57,7 +57,7 @@ const app = cli({
 
 ::: tip Stack traces and clean exits
 
-- Set `DEBUG=1` or pass `-v` / `--verbose` to include stack traces in error diagnostics.
+- Set `DEBUG=1` or set `ctx.log.level = "debug"` (for example via the `verbosity()` middleware) to include stack traces in error diagnostics.
 - To stop a command with a custom exit code and skip error output and `onError`, call `ctx.exit(code)`. See [Context](/guide/context#early-exits-ctx-exit).
 
 :::

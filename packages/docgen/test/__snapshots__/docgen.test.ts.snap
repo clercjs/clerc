@@ -41,8 +41,6 @@ acme deploy [options] <env> [region]
 | Option | Description |
 | --- | --- |
 | \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
-| \`-q, --quiet\` | Suppress non-error output |
-| \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
 
 ## Examples
@@ -99,8 +97,6 @@ acme <command> [options]
 | Option | Description |
 | --- | --- |
 | \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
-| \`-q, --quiet\` | Suppress non-error output |
-| \`-v, --verbose\` | Enable verbose debug logging |
 | \`-V, --version\` | Show version |
 | \`-h, --help\` | Show help |
 "
@@ -136,8 +132,6 @@ acme <command> [options]
 | Option | Description |
 | --- | --- |
 | \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
-| \`-q, --quiet\` | Suppress non-error output |
-| \`-v, --verbose\` | Enable verbose debug logging |
 | \`-V, --version\` | Show version |
 | \`-h, --help\` | Show help |
 
@@ -178,8 +172,6 @@ acme deploy [options] <env> [region]
 | Option | Description |
 | --- | --- |
 | \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
-| \`-q, --quiet\` | Suppress non-error output |
-| \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
 
 #### Examples
@@ -223,8 +215,6 @@ acme db [command] [options]
 | Option | Description |
 | --- | --- |
 | \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
-| \`-q, --quiet\` | Suppress non-error output |
-| \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
 
 ---
@@ -252,8 +242,6 @@ acme db migrate [options]
 | Option | Description |
 | --- | --- |
 | \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
-| \`-q, --quiet\` | Suppress non-error output |
-| \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
 
 ---
@@ -273,8 +261,6 @@ acme db seed [options]
 | Option | Description |
 | --- | --- |
 | \`--token <string>\` | API token _env: ACME\\_TOKEN_ |
-| \`-q, --quiet\` | Suppress non-error output |
-| \`-v, --verbose\` | Enable verbose debug logging |
 | \`-h, --help\` | Show help |
 "
 `;
@@ -300,12 +286,6 @@ Seed development records
 \\fB\\-\\-token <string>\\fR
 API token
 [env: ACME_TOKEN]
-.TP
-\\fB\\-q, \\-\\-quiet\\fR
-Suppress non\\-error output
-.TP
-\\fB\\-v, \\-\\-verbose\\fR
-Enable verbose debug logging
 .TP
 \\fB\\-h, \\-\\-help\\fR
 Show help
@@ -370,12 +350,6 @@ Output YAML
 API token
 [env: ACME_TOKEN]
 .TP
-\\fB\\-q, \\-\\-quiet\\fR
-Suppress non\\-error output
-.TP
-\\fB\\-v, \\-\\-verbose\\fR
-Enable verbose debug logging
-.TP
 \\fB\\-h, \\-\\-help\\fR
 Show help
 .SH ENVIRONMENT
@@ -438,12 +412,6 @@ Database operations
 \\fB\\-\\-token <string>\\fR
 API token
 [env: ACME_TOKEN]
-.TP
-\\fB\\-q, \\-\\-quiet\\fR
-Suppress non\\-error output
-.TP
-\\fB\\-v, \\-\\-verbose\\fR
-Enable verbose debug logging
 .TP
 \\fB\\-V, \\-\\-version\\fR
 Show version

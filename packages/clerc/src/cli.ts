@@ -58,7 +58,6 @@ import type {
   Middleware,
 } from "./middleware";
 import type { StopParsingOption } from "./parser";
-import { convertBoolean, convertCounter } from "./schema";
 import { createTerminal } from "./terminal";
 import type {
   CliContext,
@@ -99,7 +98,6 @@ interface CliBaseOptions<
   readonly examples?: MetaAsyncGetter<readonly ExampleInput[]>;
   readonly notes?: MetaAsyncGetter<readonly string[]>;
   readonly help?: boolean | HelpOptions;
-  readonly verbosity?: boolean;
   readonly strictFlags?: boolean;
   readonly theme?: Partial<ThemeStyleMap>;
   readonly logger?: LoggerOptions;
@@ -237,7 +235,6 @@ export function cli(
       : typeof opts.help === "object"
         ? opts.help
         : {};
-  const verbosity: boolean = opts.verbosity ?? true;
   const strictFlags: boolean = opts.strictFlags ?? true;
   const themeOverrides: Partial<ThemeStyleMap> | undefined = opts.theme;
   const loggerOptions: LoggerOptions | undefined = opts.logger;
@@ -274,7 +271,6 @@ export function cli(
     (compiled ??= compileCli({
       meta,
       helpOptions,
-      verbosity,
       use: opts.use,
       flags: opts.flags,
       check: opts.check,
@@ -478,23 +474,6 @@ export function cli(
     return { ok: true, exitCode: 0 };
   }
 
-  function applyVerbosity(
-    runtime: CompiledNodeRuntime,
-    ctx: InternalContext,
-    quiet: unknown,
-    verbose: unknown,
-  ): void {
-    if (runtime.hasBuiltinQuiet && quiet === true) {
-      ctx.log.level = "error";
-    } else if (
-      runtime.hasBuiltinVerbose &&
-      typeof verbose === "number" &&
-      verbose > 0
-    ) {
-      ctx.log.level = "debug";
-    }
-  }
-
   async function handleRunError(
     error: unknown,
     compiledCli: CompiledCli,
@@ -586,10 +565,7 @@ export function cli(
         if (defaultDispatch.allowsHelp && dispatchParsed.flags.help === true) {
           return !dispatchParsed.provided.some(
             (key) =>
-              key !== "help" &&
-              key !== "quiet" &&
-              key !== "verbose" &&
-              !matchedRuntime.userFlags.byName.has(key),
+              key !== "help" && !matchedRuntime.userFlags.byName.has(key),
           );
         }
 
@@ -622,8 +598,6 @@ export function cli(
       const parsed = runtime.parser.parse(match.remainingArgv);
       ctx.raw.unknown = parsed.unknown;
       ctx.raw.doubleDash = parsed.doubleDash;
-
-      applyVerbosity(runtime, ctx, parsed.flags.quiet, parsed.flags.verbose);
 
       if (match.kind === "unknown") {
         throw new UnknownCommandError(match.commandName, match.parentPath);
@@ -729,37 +703,12 @@ export function cli(
       ctx.calledAs = node.fullPath.join(" ");
       ctx.raw.doubleDash = input.doubleDash ? [...input.doubleDash] : [];
 
-      const builtinKeys = new Set<string>();
-      if (runtime.hasBuiltinQuiet) {
-        builtinKeys.add("quiet");
-      }
-      if (runtime.hasBuiltinVerbose) {
-        builtinKeys.add("verbose");
-      }
-
-      if (input.flags) {
-        const quiet =
-          runtime.hasBuiltinQuiet &&
-          Object.hasOwn(input.flags, "quiet") &&
-          input.flags.quiet !== undefined
-            ? convertBoolean(input.flags.quiet, "--quiet")
-            : undefined;
-        const verbose =
-          runtime.hasBuiltinVerbose &&
-          Object.hasOwn(input.flags, "verbose") &&
-          input.flags.verbose !== undefined
-            ? convertCounter(input.flags.verbose, "--verbose")
-            : undefined;
-        applyVerbosity(runtime, ctx, quiet, verbose);
-      }
-
       const { state: flagState, unknown } = await resolveStructuredFlags(
         runtime.userFlags,
         runtime.knownFlagNames,
         input.flags,
         ctx.terminal.env,
         strictFlags,
-        builtinKeys,
       );
       ctx.raw.unknown = unknown as Record<string, any>;
       ctx.flags = flagState.flags;

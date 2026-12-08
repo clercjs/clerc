@@ -1,4 +1,4 @@
-import { Types, cli, command, exclusive, group } from "clerc";
+import { Types, cli, command, exclusive, group, verbosity } from "clerc";
 
 import type { PlaygroundScenario } from "../.vitepress/playground/runtime.ts";
 
@@ -128,6 +128,7 @@ const scenario: PlaygroundScenario = {
       name: "acme",
       version: "2.0.0",
       description: "Build and deploy TypeScript services",
+      use: [verbosity()],
       commands: [group("Deployment", [deploy]), group("Database", [db])],
     });
   },

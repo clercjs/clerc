@@ -54,8 +54,6 @@ describe("cli() integration", () => {
         -p, --port <number>   Port  [default: 3000]
 
       GLOBAL OPTIONS
-        -q, --quiet           Suppress non-error output
-        -v, --verbose         Enable verbose debug logging
         -h, --help            Show help"
     `);
   });
@@ -85,8 +83,6 @@ describe("cli() integration", () => {
         help            Show help for a command
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
         -V, --version   Show version
         -h, --help      Show help"
     `);

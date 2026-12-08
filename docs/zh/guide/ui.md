@@ -219,7 +219,7 @@ const setSecret = command("set-secret <name>", {
 
 ## 日志级别、原始输出与主题
 
-`cli()` 默认注册 `-q, --quiet`（`"error"`）与 `-v, --verbose`（`"debug"`），可通过 `verbosity: false` 关闭。
+通过 `verbosity()` 中间件（`cli({ use: [verbosity()] })`）按需注册 `-q, --quiet`（`"error"`）与 `-v, --verbose`（`"debug"`），可选传入 `{ quietLevel, verboseLevel }` 自定义级别。
 
 - 运行期可修改 `ctx.log.level`（`"silent" | "error" | "warn" | "info" | "debug"`）。
 - 需要向 `stdout` 输出无格式数据（如 JSON）时使用 `ctx.log.raw()`。

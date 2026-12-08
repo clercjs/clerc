@@ -102,8 +102,6 @@ OPTIONS
   -n, --dry-run            Preview without deploying
 
 GLOBAL OPTIONS
-  -q, --quiet              Suppress non-error output
-  -v, --verbose            Enable verbose debug logging
   -h, --help               Show help
 ```
 

@@ -354,8 +354,6 @@ describe("Combinator composition (cli, command, middleware, group, use)", () => 
 
       OPTIONS
             --config <string>   [default: uptarn.toml]
-        -q, --quiet             Suppress non-error output
-        -v, --verbose           Enable verbose debug logging
         -V, --version           Show version
         -h, --help              Show help"
     `);
@@ -383,8 +381,6 @@ describe("Combinator composition (cli, command, middleware, group, use)", () => 
 
       GLOBAL OPTIONS
             --config <string>       [default: uptarn.toml]
-        -q, --quiet                 Suppress non-error output
-        -v, --verbose               Enable verbose debug logging
         -h, --help                  Show help"
     `);
 

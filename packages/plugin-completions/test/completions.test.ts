@@ -557,7 +557,6 @@ describe("plugin-completions v2", () => {
 
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "--quiet	Quiet
-      --verbose	Enable verbose debug logging
       --help	Show help
       :4"
     `);
@@ -572,8 +571,6 @@ describe("plugin-completions v2", () => {
 
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "--config	Config file
-      --quiet	Suppress non-error output
-      --verbose	Enable verbose debug logging
       --help	Show help
       :4"
     `);
@@ -588,7 +585,6 @@ describe("plugin-completions v2", () => {
 
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "--verbose	Verbose
-      --quiet	Suppress non-error output
       --help	Show help
       :4"
     `);

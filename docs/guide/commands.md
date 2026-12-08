@@ -68,7 +68,7 @@ const app = cli({
 });
 ```
 
-Single-word aliases resolve under the parent namespace (`acme db m`). Multi-word aliases register from the root (such as `aliases: ["db m"]`). Global and parent flags work **before or after** subcommand names: `acme -v db migrate` and `acme db migrate -v` are equivalent.
+Single-word aliases resolve under the parent namespace (`acme db m`). Multi-word aliases register from the root (such as `aliases: ["db m"]`). Global and parent flags work **before or after** subcommand names: `acme --env prod db migrate` and `acme db migrate --env prod` are equivalent.
 
 <CliPlayground demo="commands/subcommands" />
 
@@ -250,7 +250,7 @@ const analyze = command("analyze <entry>", {
 
 ## Deprecating Commands
 
-Set `deprecated: true` or a migration message. Clerc tags the command in `--help` and logs a warning to `stderr` when invoked (suppressed under `-q`):
+Set `deprecated: true` or a migration message. Clerc tags the command in `--help` and logs a warning to `stderr` when invoked (suppressed when `ctx.log.level` is `"error"` or `"silent"`):
 
 ```ts
 import { command } from "clerc";

@@ -1,4 +1,4 @@
-import { cli, command, middleware } from "clerc";
+import { cli, command, middleware, verbosity } from "clerc";
 
 import type { PlaygroundScenario } from "../.vitepress/playground/runtime.ts";
 
@@ -36,7 +36,7 @@ export const onionState: PlaygroundScenario = {
     return cli({
       name: "acme",
       version: "2.0.0",
-      use: [withTiming, withDb],
+      use: [verbosity(), withTiming, withDb],
       commands: [
         command("users", {
           use: [withDb],

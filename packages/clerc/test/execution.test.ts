@@ -22,6 +22,7 @@ import {
   middleware,
   oneOf,
   together,
+  verbosity,
 } from "../src";
 
 describe("Clerc execution pipeline", () => {
@@ -1169,6 +1170,7 @@ describe("Clerc execution pipeline", () => {
     const app = cli({
       name: "acme",
       version: "1.0.0",
+      use: [verbosity()],
       commands: [
         command("ok", {
           flags: {

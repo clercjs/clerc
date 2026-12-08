@@ -64,6 +64,6 @@ const app = cli({
 ## Default Behavior
 
 - Skipped when `CI` or `NO_UPDATE_NOTIFIER` is set, or when `!ctx.terminal.isTTY`.
-- Suppressed when `-q, --quiet` is passed.
+- Suppressed when `ctx.log.level` is `"error"` or `"silent"` (for example with `verbosity()` and `-q`).
 - Starts the registry check when the command begins and prints the notice after execution finishes.
 - Waits at most `postRunGraceMs` (default `250ms`) after the command finishes before skipping the notice.

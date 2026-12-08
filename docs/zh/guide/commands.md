@@ -68,7 +68,7 @@ const app = cli({
 });
 ```
 
-单词别名注册在父命名空间下（如 `acme db m`），多词别名从根路径注册（如 `aliases: ["db m"]`）。全局或父级选项写在子命令**之前或之后**都有效：`acme -v db migrate` 与 `acme db migrate -v` 等价。
+单词别名注册在父命名空间下（如 `acme db m`），多词别名从根路径注册（如 `aliases: ["db m"]`）。全局或父级选项写在子命令**之前或之后**都有效：`acme --env prod db migrate` 与 `acme db migrate --env prod` 等价。
 
 <CliPlayground demo="commands/subcommands" />
 
@@ -250,7 +250,7 @@ const analyze = command("analyze <entry>", {
 
 ## 弃用命令
 
-设置 `deprecated: true` 或迁移说明。Clerc 会在 `--help` 中标记弃用，并在调用时向 `stderr` 输出警告（`-q` 下静音）：
+设置 `deprecated: true` 或迁移说明。Clerc 会在 `--help` 中标记弃用，并在调用时向 `stderr` 输出警告（`ctx.log.level` 为 `"error"` 或 `"silent"` 时静音）：
 
 ```ts
 import { command } from "clerc";

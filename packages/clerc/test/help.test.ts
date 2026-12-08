@@ -87,7 +87,6 @@ describe("built-in v2 editorial help", () => {
             --cache, --no-cache     Use build cache  [default: true]
 
       GLOBAL OPTIONS
-        -q, --quiet                 Suppress non-error output
         -h, --help                  Show help"
     `);
 
@@ -109,8 +108,6 @@ describe("built-in v2 editorial help", () => {
         help             Show help for a command
 
       OPTIONS
-        -q, --quiet      Suppress non-error output
-        -v, --verbose    Enable verbose debug logging
         -V, --version    Show version
         -h, --help       Show help
 
@@ -153,8 +150,6 @@ describe("built-in v2 editorial help", () => {
       OPTIONS
             --experimental-module-resolution <string>
                                               Resolution strategy
-        -q, --quiet                           Suppress non-error output
-        -v, --verbose                         Enable verbose debug logging
         -V, --version                         Show version
         -h, --help                            Show help"
     `);
@@ -187,8 +182,6 @@ describe("built-in v2 editorial help", () => {
         help            Show help for a command
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
         -V, --version   Show version
         -h, --help      Show help
 
@@ -225,13 +218,11 @@ describe("built-in v2 editorial help", () => {
         test db <command> [options]
 
       SUBCOMMANDS
-        migrate         Run migrations
-        seed            Seed data
+        migrate      Run migrations
+        seed         Seed data
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
-        -h, --help      Show help"
+        -h, --help   Show help"
     `);
   });
 
@@ -250,9 +241,7 @@ describe("built-in v2 editorial help", () => {
         test exec [options] [--]
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
-        -h, --help      Show help"
+        -h, --help   Show help"
     `);
   });
 
@@ -338,8 +327,6 @@ describe("built-in v2 editorial help", () => {
       OPTIONS
         -c, --config <string>   Path to config file  [default: acme.config.ts]
                                 [env: ACME_CONFIG]
-        -q, --quiet             Suppress non-error output
-        -v, --verbose           Enable verbose debug logging
         -V, --version           Show version
         -h, --help              Show help
 
@@ -365,8 +352,6 @@ describe("built-in v2 editorial help", () => {
       OPTIONS
         -c, --config <string>   Path to config file  [default: acme.config.ts]
                                 [env: ACME_CONFIG]
-        -q, --quiet             Suppress non-error output
-        -v, --verbose           Enable verbose debug logging
         -h, --help              Show help"
     `);
 
@@ -398,8 +383,6 @@ describe("built-in v2 editorial help", () => {
         help            Show help for a command
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
         -V, --version   Show version
         -h, --help      Show help"
     `);
@@ -438,8 +421,6 @@ describe("built-in v2 editorial help", () => {
         help            Show help for a command
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
         -V, --version   Show version
         -h, --help      Show help"
     `);
@@ -456,9 +437,7 @@ describe("built-in v2 editorial help", () => {
         firn pr [options]
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
-        -h, --help      Show help"
+        -h, --help   Show help"
     `);
   });
 
@@ -467,7 +446,6 @@ describe("built-in v2 editorial help", () => {
     const app = cli({
       name: "acme",
       version: "1.0.0",
-      verbosity: false,
       commands: [
         command("run", {
           flags: [

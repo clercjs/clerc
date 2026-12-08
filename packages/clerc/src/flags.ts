@@ -566,21 +566,19 @@ export const createBuiltinFlagDescriptor = (
   name: string,
   short: string | undefined,
   description: string,
-  kind: "boolean" | "counter" = "boolean",
 ): FlagDescriptor => ({
   name,
   target: formatFlagName(name),
   short,
   aliases: [],
-  kind,
+  kind: "boolean",
   display: "boolean",
   description,
   unique: false,
   required: false,
   negatable: false,
   hidden: false,
-  toJsonSchema: () =>
-    kind === "counter" ? { type: "integer", minimum: 0 } : { type: "boolean" },
+  toJsonSchema: () => ({ type: "boolean" }),
 });
 
 function compileSingleFlagEntry(
@@ -964,7 +962,6 @@ export async function resolveStructuredFlags(
   inputFlags: Readonly<Record<string, unknown>> | undefined,
   env: Readonly<Record<string, string | undefined>> = {},
   strictFlags = true,
-  builtinKeys?: ReadonlySet<string>,
 ): Promise<{
   readonly state: FlagResolutionState;
   readonly unknown: Record<string, unknown>;
@@ -980,7 +977,7 @@ export async function resolveStructuredFlags(
       if (value === undefined) {
         continue;
       }
-      if (!compiled.byName.has(key) && !builtinKeys?.has(key)) {
+      if (!compiled.byName.has(key)) {
         unknown[key] = value;
         unknownKeys.push(key);
       }

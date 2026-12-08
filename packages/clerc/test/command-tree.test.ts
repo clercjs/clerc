@@ -67,13 +67,11 @@ describe("CommandTree", () => {
         test db <command> [options]
 
       SUBCOMMANDS
-        migrate (m)     Run migrations
-        seed            Seed database
+        migrate (m)   Run migrations
+        seed          Seed database
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
-        -h, --help      Show help"
+        -h, --help    Show help"
     `);
 
     const typoTerm = createMemoryTerminal();
@@ -186,7 +184,6 @@ describe("CommandTree", () => {
     const singleCli = cli("[files...]", {
       name: "bumpp",
       help: false,
-      verbosity: false,
       flags: { yes: { type: Boolean, short: "y" } },
       run(ctx) {
         seen.push(`bumpp:${ctx.args.files.join(",")}:${String(ctx.flags.yes)}`);
@@ -274,8 +271,6 @@ describe("CommandTree", () => {
         help            Show help for a command
 
       OPTIONS
-        -q, --quiet     Suppress non-error output
-        -v, --verbose   Enable verbose debug logging
         -V, --version   Show version
         -h, --help      Show help"
     `);

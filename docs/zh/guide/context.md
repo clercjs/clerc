@@ -132,7 +132,6 @@ const app = cli({
 | `examples`    | `MetaAsyncGetter<ExampleInput[]>` | —       | 根级帮助示例（静态数组或同步/异步 `(meta) => ...` 函数）。                         |
 | `notes`       | `MetaAsyncGetter<string[]>`       | —       | 根级帮助说明（静态数组或同步/异步 `(meta) => ...` 函数）。                         |
 | `help`        | `boolean \| HelpOptions`          | `true`  | 定制帮助区块、页眉页脚或完整渲染器；设为 `false` 关闭。                            |
-| `verbosity`   | `boolean`                         | `true`  | 自动注册 `-v, --verbose`（`debug`）与 `-q, --quiet`（`error`），冲突时让位。       |
 | `strictFlags` | `boolean`                         | `true`  | 未知选项默认报错；设为 `false` 则收入 `ctx.raw.unknown`。                          |
 | `theme`       | `Partial<ThemeStyleMap>`          | —       | 全局覆写帮助、错误诊断与 `ctx.log` 的配色主题。                                    |
 | `logger`      | `LoggerOptions`                   | —       | 传给 `ctx.log` 的默认 `level` 与 `scope`。                                         |
@@ -145,5 +144,5 @@ const app = cli({
 | `run`         | `CommandHandler`                  | —       | 单命令 CLI 的根执行函数（与 `default` 互斥）。                                     |
 
 ::: tip 内置选项自动让位
-内置的 `-h, --help`、`-V, --version`、`-v, --verbose` 与 `-q, --quiet` 在遇到同名用户选项或短别名冲突时会自动让位。例如命令定义了 `host: { type: String, short: "h" }` 时，`-h` 会分配给 `--host`，`--help` 仍保留可用。
+内置的 `-h, --help` 与 `-V, --version` 在遇到同名用户选项或短别名冲突时会自动让位。例如命令定义了 `host: { type: String, short: "h" }` 时，`-h` 会分配给 `--host`，`--help` 仍保留可用。
 :::

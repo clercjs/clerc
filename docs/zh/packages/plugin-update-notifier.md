@@ -64,6 +64,6 @@ const app = cli({
 ## 默认行为
 
 - 设置了 `CI`、`NO_UPDATE_NOTIFIER` 或非交互终端（`!ctx.terminal.isTTY`）时跳过。
-- 传入 `-q, --quiet` 时静默。
+- `ctx.log.level` 为 `"error"` 或 `"silent"`（例如搭配 `verbosity()` 传入 `-q`）时静默。
 - 进入命令时发起检查，命令与内层中间件结束后输出提示。
 - 命令结束后最多等待 `postRunGraceMs`（默认 `250ms`），超时则跳过提示。

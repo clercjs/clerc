@@ -219,7 +219,7 @@ const setSecret = command("set-secret <name>", {
 
 ## Levels, Raw Output, and Themes
 
-`cli()` registers `-q, --quiet` (`"error"`) and `-v, --verbose` (`"debug"`) by default; disable with `verbosity: false`.
+Add the `verbosity()` middleware (`cli({ use: [verbosity()] })`) to register `-q, --quiet` (`"error"`) and `-v, --verbose` (`"debug"`), with optional `{ quietLevel, verboseLevel }` overrides.
 
 - Change `ctx.log.level` (`"silent" | "error" | "warn" | "info" | "debug"`) at runtime.
 - Use `ctx.log.raw()` to write unformatted data (such as JSON) to `stdout`.

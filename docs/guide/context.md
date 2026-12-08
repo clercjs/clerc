@@ -132,7 +132,6 @@ const app = cli({
 | `examples`    | `MetaAsyncGetter<ExampleInput[]>` | —       | Root help examples (static array or sync/async `(meta) => ...` function).                  |
 | `notes`       | `MetaAsyncGetter<string[]>`       | —       | Root help notes (static array or sync/async `(meta) => ...` function).                     |
 | `help`        | `boolean \| HelpOptions`          | `true`  | Customize help sections, header/footer, or renderer; set `false` to disable.               |
-| `verbosity`   | `boolean`                         | `true`  | Registers `-v, --verbose` (`debug`) and `-q, --quiet` (`error`) unless overridden.         |
 | `strictFlags` | `boolean`                         | `true`  | Reject unknown flags with `UnknownFlagError`; set `false` to collect in `ctx.raw.unknown`. |
 | `theme`       | `Partial<ThemeStyleMap>`          | —       | Override theme colors globally for help, diagnostics, and `ctx.log`.                       |
 | `logger`      | `LoggerOptions`                   | —       | Default `level` and `scope` passed to `ctx.log`.                                           |
@@ -145,5 +144,5 @@ const app = cli({
 | `run`         | `CommandHandler`                  | —       | Root handler for single-command CLIs (mutually exclusive with `default`).                  |
 
 ::: tip Built-in flags yield to user flags
-Built-in `-h, --help`, `-V, --version`, `-v, --verbose`, and `-q, --quiet` yield when your command or middleware defines a flag with the same long name or short alias. For example, defining `host: { type: String, short: "h" }` assigns `-h` to `--host` while keeping `--help` active.
+Built-in `-h, --help` and `-V, --version` yield when your command or middleware defines a flag with the same long name or short alias. For example, defining `host: { type: String, short: "h" }` assigns `-h` to `--host` while keeping `--help` active.
 :::

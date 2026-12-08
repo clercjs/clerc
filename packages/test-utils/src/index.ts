@@ -26,7 +26,6 @@ export function createTestBaseCli(options?: Record<string, any>): Cli {
     description: "Test CLI",
     version: "1.0.0",
     help: false,
-    verbosity: false,
     ...options,
   });
 }

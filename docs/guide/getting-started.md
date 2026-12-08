@@ -4,7 +4,7 @@ title: Getting Started
 
 # Getting Started
 
-Clerc is a typed CLI framework for Node.js. `--help`, `--version`, `-v`/`-q` verbosity, strict flag checking, typo suggestions, and a terminal logger are built in.
+Clerc is a typed CLI framework for Node.js. `--help`, `--version`, strict flag checking, typo suggestions, and a terminal logger are built in.
 
 ## Installation
 

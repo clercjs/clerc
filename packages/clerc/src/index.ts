@@ -209,3 +209,5 @@ export type {
   State,
 } from "./types";
 export { kebabCase } from "./utils";
+export type { VerbosityOptions } from "./verbosity";
+export { verbosity } from "./verbosity";

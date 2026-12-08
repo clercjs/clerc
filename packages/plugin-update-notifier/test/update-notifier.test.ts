@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { createMemoryTerminal, createTestCli } from "@clerc/test-utils";
-import { command } from "clerc";
+import { command, verbosity } from "clerc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { updateNotifier } from "../src";
@@ -48,6 +48,7 @@ describe("@clerc/plugin-update-notifier", () => {
       name: "acme-cli",
       version: "2.0.0",
       use: [
+        verbosity(),
         updateNotifier({
           cacheDir,
           fetch: mockFetch,
@@ -414,7 +415,7 @@ describe("@clerc/plugin-update-notifier", () => {
     const app = createTestCli({
       name: "quiet-cli",
       version: "1.0.0",
-      use: [updateNotifier({ cacheDir, fetch: mockFetch })],
+      use: [verbosity(), updateNotifier({ cacheDir, fetch: mockFetch })],
       commands: [command("run", { run() {} })],
     });
 

@@ -1,4 +1,4 @@
-import { cli, command } from "clerc";
+import { cli, command, verbosity } from "clerc";
 
 import type { PlaygroundScenario } from "../.vitepress/playground/runtime.ts";
 
@@ -7,6 +7,7 @@ export const alignedOutput: PlaygroundScenario = {
     cli({
       name: "acme",
       version: "2.0.0",
+      use: [verbosity()],
       commands: [
         command("build", {
           description: "Preview aligned log levels, .line(), and Error chains",
@@ -71,6 +72,7 @@ export const taskSpinner: PlaygroundScenario = {
     cli({
       name: "acme",
       version: "2.0.0",
+      use: [verbosity()],
       commands: [
         command("upload", {
           description:
@@ -259,6 +261,7 @@ export const logLevels: PlaygroundScenario = {
     cli({
       name: "acme",
       version: "2.0.0",
+      use: [verbosity()],
       commands: [
         command("inspect", {
           description: "Preview verbosity levels and raw output",

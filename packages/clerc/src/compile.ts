@@ -47,8 +47,6 @@ export interface CompiledNodeRuntime {
   readonly errorHandlers: readonly ErrorHandler<any, any>[];
   readonly hasBuiltinHelp: boolean;
   readonly hasBuiltinVersion: boolean;
-  readonly hasBuiltinQuiet: boolean;
-  readonly hasBuiltinVerbose: boolean;
 }
 
 export interface CompiledCli {
@@ -61,7 +59,6 @@ export interface CompiledCli {
 interface CompileCliInput {
   readonly meta: CliMeta;
   readonly helpOptions: false | HelpOptions;
-  readonly verbosity: boolean;
   readonly use?: readonly Middleware<any, any>[];
   readonly flags?: FlagsInput;
   readonly check?: CheckInput<any, any>;
@@ -90,8 +87,6 @@ export const formatCliVersion = (meta: CliMeta): string =>
 
 function resolveNodeBuiltins(
   isRoot: boolean,
-  isBuiltinCommand: boolean,
-  enableVerbosity: boolean,
   enableVersion: boolean,
   enableHelp: boolean,
   userFlags: CompiledFlags,
@@ -104,12 +99,7 @@ function resolveNodeBuiltins(
   const specs: ArgvFlagSpec[] = [];
   const names: string[] = [];
 
-  function tryAdd(
-    key: string,
-    shortChar: string,
-    desc: string,
-    kind: "boolean" | "counter" = "boolean",
-  ): boolean {
+  function tryAdd(key: string, shortChar: string, desc: string): boolean {
     if (usedNames.has(key)) {
       return false;
     }
@@ -117,8 +107,8 @@ function resolveNodeBuiltins(
     if (short) {
       usedShorts.add(short);
     }
-    descriptors.push(createBuiltinFlagDescriptor(key, short, desc, kind));
-    specs.push({ key, kind, short, negatable: false });
+    descriptors.push(createBuiltinFlagDescriptor(key, short, desc));
+    specs.push({ key, kind: "boolean", short, negatable: false });
     names.push(key);
 
     return true;
@@ -128,14 +118,6 @@ function resolveNodeBuiltins(
     descriptors,
     specs,
     names,
-    hasQuiet:
-      !isBuiltinCommand &&
-      enableVerbosity &&
-      tryAdd("quiet", "q", "Suppress non-error output"),
-    hasVerbose:
-      !isBuiltinCommand &&
-      enableVerbosity &&
-      tryAdd("verbose", "v", "Enable verbose debug logging", "counter"),
     hasVersion:
       isRoot && enableVersion && tryAdd("version", "V", "Show version"),
     hasHelp: enableHelp && tryAdd("help", "h", "Show help"),
@@ -232,7 +214,7 @@ function appendUniqueGroup(
 }
 
 export function compileCli(input: CompileCliInput): CompiledCli {
-  const { meta, helpOptions, verbosity } = input;
+  const { meta, helpOptions } = input;
   const globalMiddlewares = expandMiddlewares(input.use ?? []);
   const globalMwSet = new Set(globalMiddlewares);
   const flagDependentGlobalMws = new Set<Middleware<any, any>>();
@@ -479,8 +461,6 @@ export function compileCli(input: CompileCliInput): CompiledCli {
     const userFlags = compiledFlagSet.flags;
     const builtins = resolveNodeBuiltins(
       node.fullPath.length === 0,
-      isBuiltinCommand,
-      verbosity,
       enableVersion,
       enableHelp,
       userFlags,
@@ -527,8 +507,6 @@ export function compileCli(input: CompileCliInput): CompiledCli {
       errorHandlers,
       hasBuiltinHelp: builtins.hasHelp,
       hasBuiltinVersion: builtins.hasVersion,
-      hasBuiltinQuiet: builtins.hasQuiet,
-      hasBuiltinVerbose: builtins.hasVerbose,
     });
   }
 
