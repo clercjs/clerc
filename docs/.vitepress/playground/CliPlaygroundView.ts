@@ -637,13 +637,13 @@ export const CliPlaygroundView = defineComponent({
       const spinnerRow =
         spinnerText.value === null
           ? null
-          : h("div", { class: "t-line pg-spinner-line" }, [
+          : h("div", { class: "term-log pg-spinner-line" }, [
               h(
                 "span",
-                { "class": "t-brand pg-spinner-glyph", "aria-hidden": "true" },
-                `   ${SPINNER_FRAMES[spinnerFrameIdx.value]} `,
+                { "class": "term-gutter t-brand", "aria-hidden": "true" },
+                SPINNER_FRAMES[spinnerFrameIdx.value],
               ),
-              h("span", { class: "t-bold" }, spinnerText.value),
+              h("span", { class: "term-body t-bold" }, spinnerText.value),
             ]);
 
       const outputNodes: VNodeChild[] = [];

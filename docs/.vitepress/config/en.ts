@@ -29,8 +29,7 @@ const sidebar: DefaultTheme.Config["sidebar"] = [
     items: [
       { text: "Help", link: "/guide/help" },
       { text: "Error Handling", link: "/guide/errors" },
-      { text: "Logger", link: "/guide/logger" },
-      { text: "Spinners and Prompts", link: "/guide/prompts" },
+      { text: "Terminal UI", link: "/guide/ui" },
     ],
   },
   {

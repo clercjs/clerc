@@ -29,10 +29,10 @@ const EN_ITEMS: readonly SpecItem[] = [
     href: "/guide/help",
   },
   {
-    title: "Logger and Terminal UI",
+    title: "Terminal UI and Prompts",
     summary:
-      "Aligned terminal logs, callout boxes, spinners, prompts, and JSON output.",
-    href: "/guide/logger",
+      "Aligned logs, callout boxes, spinners, raw output, and interactive prompts.",
+    href: "/guide/ui",
   },
   {
     title: "Combinators and Middleware",
@@ -66,9 +66,9 @@ const ZH_ITEMS: readonly SpecItem[] = [
     href: "/zh/guide/help",
   },
   {
-    title: "日志与终端 UI",
-    summary: "对齐的终端日志、圆角提示框、Spinner、交互提问和 JSON 输出。",
-    href: "/zh/guide/logger",
+    title: "终端 UI 与交互提问",
+    summary: "对齐日志、圆角边框面板、Spinner、原始输出和交互提问组件。",
+    href: "/zh/guide/ui",
   },
   {
     title: "组合子与中间件",

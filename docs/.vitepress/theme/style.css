@@ -1125,6 +1125,10 @@ span {
   gap: 1px;
 }
 
+.term-rail.is-error {
+  border-left-color: var(--clerc-term-red);
+}
+
 .term-rail-line {
   white-space: pre-wrap;
   word-break: break-word;
@@ -1356,23 +1360,17 @@ span {
 }
 
 .pg-spinner-line {
-  display: flex;
-  align-items: baseline;
-  white-space: pre;
+  font-family: var(--clerc-font-mono);
   font-size: 13px;
   line-height: 1.52;
   min-height: 1.52em;
-}
-
-.pg-spinner-glyph {
-  display: inline-block;
-  min-width: 6ch;
 }
 
 .pg-pwidget {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  font-family: var(--clerc-font-mono);
   font-size: 13px;
   line-height: 1.52;
   outline: none;
@@ -1380,15 +1378,27 @@ span {
 
 .term-blocks + .pg-pwidget,
 .term-blocks + .pg-spinner-line {
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .pg-pwidget-head {
+  min-height: 1.52em;
+}
+
+.pg-pwidget-ask {
+  display: inline-block;
+  text-align: center;
+  white-space: pre;
+  border-radius: 2px;
+  background: var(--clerc-term-strong);
+  color: var(--clerc-term-bg);
+  font-weight: 600;
+}
+
+.pg-pwidget-head-body {
   display: flex;
   align-items: baseline;
-  gap: 0;
-  white-space: pre;
-  min-height: 1.52em;
+  gap: 8px;
 }
 
 .pg-pwidget-cancel {
@@ -1402,6 +1412,7 @@ span {
   font-size: 11px;
   line-height: 1.45;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .pg-pwidget-cancel:hover {
@@ -1409,17 +1420,11 @@ span {
   border-color: var(--clerc-term-pill-hover-border);
 }
 
-.pg-pwidget-opts {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-}
-
 .pg-pwidget-opt,
 .pg-pwidget-choice {
   display: inline-flex;
   align-items: baseline;
+  align-self: flex-start;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -1432,10 +1437,8 @@ span {
   white-space: pre;
 }
 
-.pg-pwidget-opt.active .pg-pwidget-label,
-.pg-pwidget-choice.active {
-  color: var(--clerc-term-strong);
-  font-weight: 600;
+.pg-pwidget-opt.disabled {
+  cursor: not-allowed;
 }
 
 .pg-pwidget-confirm {
@@ -1443,6 +1446,14 @@ span {
   align-items: baseline;
   white-space: pre;
   min-height: 1.52em;
+}
+
+.pg-pwidget-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 .pg-pwidget-textrow {

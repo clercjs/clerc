@@ -15,15 +15,26 @@ export interface PromptOption {
   readonly value: string;
   readonly label: string;
   readonly hint?: string;
+  readonly disabled?: boolean;
 }
 
+export type PromptValue = string | boolean | readonly string[];
+
 export interface ActivePrompt {
-  readonly kind: "confirm" | "select" | "text";
+  readonly kind:
+    "autocomplete" | "confirm" | "multiselect" | "password" | "select" | "text";
   readonly message: string;
   readonly options?: readonly PromptOption[];
   readonly initialValue?: string | boolean;
+  readonly initialValues?: readonly string[];
+  readonly required?: boolean;
+  readonly active?: string;
+  readonly inactive?: string;
   readonly placeholder?: string;
-  readonly submit: (value: string | boolean) => void;
+  readonly validate?: (
+    value: PromptValue,
+  ) => string | undefined | Promise<string | undefined>;
+  readonly submit: (value: PromptValue) => void;
   readonly cancel: () => void;
 }
 
@@ -40,16 +51,43 @@ export interface LiveRunContext {
   readonly select: <T extends string>(options: {
     readonly message: string;
     readonly options: readonly (PromptOption & { readonly value: T })[];
+    readonly initialValue?: T;
   }) => Promise<T | symbol>;
+  readonly multiselect: <T extends string>(options: {
+    readonly message: string;
+    readonly options: readonly (PromptOption & { readonly value: T })[];
+    readonly initialValues?: readonly T[];
+    readonly required?: boolean;
+    readonly validate?: (
+      value: readonly T[],
+    ) => string | undefined | Promise<string | undefined>;
+  }) => Promise<T[] | symbol>;
   readonly confirm: (options: {
     readonly message: string;
+    readonly active?: string;
+    readonly inactive?: string;
     readonly initialValue?: boolean;
   }) => Promise<boolean | symbol>;
   readonly text: (options: {
     readonly message: string;
     readonly placeholder?: string;
     readonly initialValue?: string;
+    readonly validate?: (
+      value: string,
+    ) => string | undefined | Promise<string | undefined>;
   }) => Promise<string | symbol>;
+  readonly password: (options: {
+    readonly message: string;
+    readonly mask?: string;
+    readonly validate?: (
+      value: string,
+    ) => string | undefined | Promise<string | undefined>;
+  }) => Promise<string | symbol>;
+  readonly autocomplete: <T extends string>(options: {
+    readonly message: string;
+    readonly options: readonly (PromptOption & { readonly value: T })[];
+    readonly placeholder?: string;
+  }) => Promise<T | symbol>;
   readonly isCancel: (value: unknown) => value is symbol;
 }
 
@@ -226,7 +264,7 @@ export async function runScenarioLive(
     emit();
   }
 
-  const openPrompt = <T extends string | boolean>(
+  const openPrompt = <T extends PromptValue>(
     spec: Omit<ActivePrompt, "submit" | "cancel">,
     formatAnswer: (val: T) => string,
   ): Promise<T | symbol> =>
@@ -247,9 +285,13 @@ export async function runScenarioLive(
         submit(val) {
           signal.removeEventListener("abort", onAbort);
           activePrompt = null;
+          const summary = formatAnswer(val as T);
+          const suffix =
+            summary.length > 0
+              ? ` \u001B[2m\u001B[90m›\u001B[39m\u001B[22m \u001B[90m${summary}\u001B[39m`
+              : "";
           rawLines.push(
-            `\u001B[32m◇\u001B[39m  \u001B[1m${spec.message}\u001B[22m`,
-            `\u001B[90m│\u001B[39m  ${formatAnswer(val as T)}`,
+            ` \u001B[1m\u001B[32mdone\u001B[39m\u001B[22m ${spec.message}${suffix}`,
           );
           emit();
           resolve(val as T);
@@ -258,8 +300,7 @@ export async function runScenarioLive(
           signal.removeEventListener("abort", onAbort);
           activePrompt = null;
           rawLines.push(
-            `\u001B[31m■\u001B[39m  \u001B[1m${spec.message}\u001B[22m`,
-            "\u001B[90m│\u001B[39m  \u001B[90mCancelled\u001B[39m",
+            ` \u001B[1m\u001B[33mwarn\u001B[39m\u001B[22m \u001B[90m${spec.message}\u001B[39m \u001B[2m\u001B[90m›\u001B[39m\u001B[22m \u001B[90mcancelled\u001B[39m`,
           );
           emit();
           resolve(CANCEL_SYMBOL);
@@ -307,19 +348,67 @@ export async function runScenarioLive(
         throw error;
       }
     },
-    select: ({ message, options: opts }) =>
+    select: ({ message, options: opts, initialValue }) =>
       openPrompt<any>(
-        { kind: "select", message, options: opts },
+        { kind: "select", message, options: opts, initialValue },
         (val) => opts.find((o) => o.value === val)?.label ?? String(val),
       ),
-    confirm: ({ message, initialValue = true }) =>
-      openPrompt<boolean>({ kind: "confirm", message, initialValue }, (val) =>
-        val ? "Yes" : "No",
+    multiselect: ({
+      message,
+      options: opts,
+      initialValues,
+      required = true,
+      validate,
+    }) =>
+      openPrompt<any>(
+        {
+          kind: "multiselect",
+          message,
+          options: opts,
+          initialValues,
+          required,
+          validate: validate as ActivePrompt["validate"],
+        },
+        (vals: readonly string[]) =>
+          opts
+            .filter((o) => vals.includes(o.value))
+            .map((o) => o.label)
+            .join(", "),
       ),
-    text: ({ message, placeholder, initialValue = "" }) =>
+    confirm: ({
+      message,
+      active = "Yes",
+      inactive = "No",
+      initialValue = true,
+    }) =>
+      openPrompt<boolean>(
+        { kind: "confirm", message, active, inactive, initialValue },
+        (val) => (val ? active : inactive),
+      ),
+    text: ({ message, placeholder, initialValue = "", validate }) =>
       openPrompt<string>(
-        { kind: "text", message, placeholder, initialValue },
-        (val) => val || "(empty)",
+        {
+          kind: "text",
+          message,
+          placeholder,
+          initialValue,
+          validate: validate as ActivePrompt["validate"],
+        },
+        (val) => val,
+      ),
+    password: ({ message, mask = "•", validate }) =>
+      openPrompt<string>(
+        {
+          kind: "password",
+          message,
+          validate: validate as ActivePrompt["validate"],
+        },
+        (val) => mask.repeat(val.length),
+      ),
+    autocomplete: ({ message, options: opts, placeholder }) =>
+      openPrompt<any>(
+        { kind: "autocomplete", message, options: opts, placeholder },
+        (val) => opts.find((o) => o.value === val)?.label ?? String(val),
       ),
     isCancel: (val): val is symbol => val === CANCEL_SYMBOL,
   };

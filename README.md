@@ -1,7 +1,7 @@
 ![Clerc Card](.github/assets/ClercCard.png)
 
 <p align="center">
-  <a target="_blank" href="https://clerc.so1ve.dev" noreferrer noopener>Clerc</a> is a strongly-typed CLI framework for Node.js 24+, with pure functional combinators, built-in help, Cargo-style diagnostics, structured logging, shell completions, and MCP support.
+  <a target="_blank" href="https://clerc.so1ve.dev" noreferrer noopener>Clerc</a> is a typed CLI framework for Node.js 24+ (ESM).
 </p>
 
 <div align="center">
@@ -15,17 +15,11 @@
 
 <hr/>
 
-> [!NOTE]
-> ESM-only, targeting Node.js >= 24.
-
-## Why Clerc
-
-- **Signature-driven TypeScript types** - Write `"deploy <env> [region] -- [extra...]"` and get `ctx.args` inferred as `{ env: string; region: string | undefined; extra: string[] }` without `as const`. Typos in `args` or `flags` option keys fail at compile time.
-- **Pure functional combinators and narrowed constraints** - Compose CLIs from plain values with `cli`, `command`, `middleware`, `group`, and `use`. Flag constraint combinators (`oneOf`, `exclusive`, `together`, `atLeastOne`) narrow `ctx.flags` as TypeScript discriminated unions.
-- **Standard Schema v1 everywhere** - Pass Zod, Valibot, ArkType, or built-in `Types.Enum` / `Types.Integer` / `Types.Number` / `Types.String` / `Types.Regex` directly to `type`. One schema drives runtime validation, TypeScript output types, `--help` placeholders, shell completion candidates, and MCP JSON Schemas.
-- **Editorial `--help`, typo hints, and `ctx.log` built in** - Every CLI gets aligned `--help` pages (command/flag groups, examples, notes), Cargo-style error diagnostics with Levenshtein suggestions (`buid` -> `'build'`, `--prt` -> `'--port'`), and a structured logger (`step`, `box`, `spinner`, `task`, streaming `.line()`, and JSON mode).
-- **Shell completions and MCP server from one definition** - Add `completions()` from `@clerc/plugin-completions` for Bash, Zsh, Fish, and PowerShell tab-completion. Add `mcp()` from `@clerc/plugin-mcp` and `<cli> mcp` exposes your commands as Model Context Protocol tools and help pages as resources.
-- **In-memory testing without `process.exit()`** - `await app.run(["deploy", "prod"], { terminal: createMemoryTerminal() })` captures `stdout`, `stderr`, and `exitCode` in memory without mutating globals or killing your test runner.
+- Infers `ctx.args` and `ctx.flags` from command signatures (`"deploy <env> [region] -- [extra...]"`) and flag constraints (`oneOf`, `exclusive`, `together`, `atLeastOne`).
+- Composes commands, shared flags, and typed `ctx.state` with plain functions (`cli`, `command`, `middleware`, `group`, `use`).
+- Accepts built-in `Types.*` or any [Standard Schema v1](https://standardschema.dev) validator (Zod, Valibot, ArkType).
+- Includes aligned `--help` output, typo suggestions, a structured logger, and `@clack/core`-based prompts (`clerc/prompts`).
+- Runs in memory via `app.run(argv, { terminal: createMemoryTerminal() })` without mutating globals or calling `process.exit()`.
 
 ## Quick Start
 
@@ -90,7 +84,7 @@ const app = cli({
 await app.runMain();
 ```
 
-Running `acme deploy --help` renders:
+`acme deploy --help`:
 
 ```text
 acme deploy v2.0.0  alias: d
@@ -113,10 +107,9 @@ GLOBAL OPTIONS
   -h, --help               Show help
 ```
 
-Mistyping a command or option prints actionable diagnostics:
+`acme deply`:
 
 ```text
-$ acme deply
 error unknown command 'deply'
 
   tip a similar command exists: 'deploy'
@@ -124,9 +117,7 @@ error unknown command 'deply'
       For more information, try 'acme --help'.
 ```
 
-## Middleware, Lexical Scoping, and MCP
-
-Middlewares encapsulate shared flags, checks, `setup` state, and `run` lifecycle hooks, and scope cleanly to command subtrees with `use()` and `group()`:
+## Middleware, Constraints, and Plugins
 
 ```ts
 import { completions } from "@clerc/plugin-completions";
@@ -148,7 +139,6 @@ const withDb = middleware({
     ),
   ],
   async setup(ctx) {
-    // Discriminated union narrows tokenFile to string when token is undefined
     const auth = ctx.flags.token ?? (await readTokenFile(ctx.flags.tokenFile));
     const db = await connectDb(ctx.flags.databaseUrl, auth);
 
@@ -167,7 +157,6 @@ const listUsers = command("users list", {
   use: [withDb],
   meta: { mcp: { readOnly: true } },
   async run(ctx) {
-    // ctx.state.db is inferred directly from withDb.setup()
     const users = await ctx.state.db.query("SELECT id, email FROM users");
     ctx.log.info(`Found ${users.length} users`);
   },
@@ -176,15 +165,11 @@ const listUsers = command("users list", {
 const app = cli({
   name: "acme",
   version: "2.0.0",
-  commands: [
-    group("Admin", use(withDb, [listUsers])),
-    completions(), // adds 'acme completions [shell]'
-    mcp(), // adds 'acme mcp' stdio server
-  ],
+  commands: [group("Admin", use(withDb, [listUsers])), completions(), mcp()],
 });
 ```
 
-## Testing in Memory
+## Testing
 
 ```ts
 import { createMemoryTerminal } from "clerc";
@@ -201,19 +186,21 @@ test("previews staging deploy", async () => {
 
 ## Packages
 
-| Package                                                              | Description                                                                                                                                                    |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`clerc`](./packages/clerc)                                          | Core framework: POSIX argv parser, `cli`, `command`, `middleware`, `group`, `use`, constraint combinators, help renderer, diagnostics, and Standard Schema v1. |
-| [`@clerc/logger`](./packages/logger)                                 | CLI logger with aligned word labels, `node:util` object/error formatting, streaming `.line()`, `box`, `spinner`, `task`, and JSON output.                      |
-| [`@clerc/theme`](./packages/theme)                                   | Zero-dependency semantic ANSI theme and terminal color/Unicode detection.                                                                                      |
-| [`@clerc/plugin-completions`](./packages/plugin-completions)         | Zero-dependency shell completions (`completions()`) for Bash, Zsh, Fish, and PowerShell with async context-aware `complete()`.                                 |
-| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | MCP server (`mcp()`) exposing CLI commands as tools over stdio and Streamable HTTP with `--print-config` and `meta.mcp` controls.                              |
-| [`@clerc/plugin-update-notifier`](./packages/plugin-update-notifier) | Zero-dependency background npm update checker middleware (`updateNotifier()`) and banner renderer.                                                             |
+| Package                                                              | Description                                                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [`clerc`](./packages/clerc)                                          | Core framework: parser, commands, middleware, constraints, help, and diagnostics. |
+| [`@clerc/ui`](./packages/ui)                                         | Terminal UI: aligned logger, callout boxes, spinners, and interactive prompts.    |
+| [`@clerc/theme`](./packages/theme)                                   | Semantic ANSI theme and terminal color/Unicode detection.                         |
+| [`@clerc/docgen`](./packages/docgen)                                 | Generate `man(7)` pages and Markdown documentation from a CLI model.              |
+| [`@clerc/plugin-completions`](./packages/plugin-completions)         | Tab completion scripts for Bash, Zsh, Fish, and PowerShell.                       |
+| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | Expose CLI commands as MCP tools over stdio or Streamable HTTP.                   |
+| [`@clerc/plugin-prompts`](./packages/plugin-prompts)                 | Prompt for missing required arguments and flags in interactive TTYs.              |
+| [`@clerc/plugin-update-notifier`](./packages/plugin-update-notifier) | Background npm update checker middleware and banner renderer.                     |
 
-## Documentation and Examples
+## Documentation
 
-- **Documentation**: [clerc.so1ve.dev](https://clerc.so1ve.dev)
-- **Examples**: [`examples/acme`](./examples/acme) (full v2 tour) · [`examples/logger`](./examples/logger) · [`examples/bumpp`](./examples/bumpp) · [`examples/greeting`](./examples/greeting)
+- [clerc.so1ve.dev](https://clerc.so1ve.dev)
+- Examples: [`acme`](./examples/acme) · [`logger`](./examples/logger) · [`bumpp`](./examples/bumpp) · [`greeting`](./examples/greeting)
 
 ## License
 

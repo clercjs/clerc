@@ -29,8 +29,7 @@ const sidebar: DefaultTheme.Config["sidebar"] = [
     items: [
       { text: "帮助文档", link: "/zh/guide/help" },
       { text: "错误处理", link: "/zh/guide/errors" },
-      { text: "日志", link: "/zh/guide/logger" },
-      { text: "进度和提示", link: "/zh/guide/prompts" },
+      { text: "终端 UI", link: "/zh/guide/ui" },
     ],
   },
   {
