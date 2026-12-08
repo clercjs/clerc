@@ -21,7 +21,7 @@ const sidebar: DefaultTheme.Config["sidebar"] = [
       { text: "Constraints", link: "/guide/constraints" },
       { text: "Middleware", link: "/guide/middleware" },
       { text: "Context", link: "/guide/context" },
-      { text: "Reusable Capabilities", link: "/guide/plugins" },
+      { text: "Reusable Capabilities", link: "/guide/reusable-capabilities" },
     ],
   },
   {

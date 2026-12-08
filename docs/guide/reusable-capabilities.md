@@ -64,7 +64,7 @@ const app = cli({
 
 `use(auth, [whoami])` scopes `--token` and `ctx.state.user` to `whoami` only; `ping` is unaffected. Passing the same `auth` instance to both `whoami`'s `use: [auth]` and `use(auth, [whoami])` runs it once.
 
-<CliPlayground demo="plugins/authPluginDemo" />
+<CliPlayground demo="reusable-capabilities/authPluginDemo" />
 
 ## Typed `meta` Augmentation
 
@@ -102,4 +102,4 @@ const app = cli({
 });
 ```
 
-<CliPlayground demo="plugins/rbacMetaDemo" />
+<CliPlayground demo="reusable-capabilities/rbacMetaDemo" />

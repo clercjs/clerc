@@ -64,7 +64,7 @@ const app = cli({
 
 `use(auth, [whoami])` 只把 `--token` 和 `ctx.state.user` 挂载到 `whoami`，`ping` 不受影响。同一个 `auth` 实例同时出现在 `whoami` 的 `use: [auth]` 和外层 `use(auth, [whoami])` 时，运行期只执行一次。
 
-<CliPlayground demo="plugins/authPluginDemo" />
+<CliPlayground demo="reusable-capabilities/authPluginDemo" />
 
 ## `meta` 元数据扩充
 
@@ -102,4 +102,4 @@ const app = cli({
 });
 ```
 
-<CliPlayground demo="plugins/rbacMetaDemo" />
+<CliPlayground demo="reusable-capabilities/rbacMetaDemo" />
