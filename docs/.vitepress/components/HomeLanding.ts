@@ -44,7 +44,7 @@ const EN_ITEMS: readonly SpecItem[] = [
     title: "Completions and MCP",
     summary:
       "Generate shell tab completions and expose MCP tools from one definition.",
-    href: "/official-plugins/plugin-completions",
+    href: "/packages/plugin-completions",
   },
 ];
 
@@ -79,7 +79,7 @@ const ZH_ITEMS: readonly SpecItem[] = [
   {
     title: "自动补全与 MCP",
     summary: "基于同一份命令定义生成 Shell 自动补全脚本和 MCP 服务。",
-    href: "/zh/official-plugins/plugin-completions",
+    href: "/zh/packages/plugin-completions",
   },
 ];
 

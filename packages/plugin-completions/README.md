@@ -2,9 +2,9 @@
 
 [![NPM version](https://img.shields.io/npm/v/@clerc/plugin-completions?color=a1b858&label=)](https://www.npmjs.com/package/@clerc/plugin-completions)
 
-## Documenation
+## Documentation
 
-Read the [documentation](https://clerc.so1ve.dev/official-plugins/plugin-completions.html) for more details.
+Read the [documentation](https://clerc.so1ve.dev/packages/plugin-completions.html) for more details.
 
 ## 📝 License
 

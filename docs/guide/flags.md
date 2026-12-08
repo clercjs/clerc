@@ -4,11 +4,11 @@ title: Flags
 
 # Flags
 
-Flags configure commands via `--long` options, `-s` short aliases, or environment variables. Define camelCase keys in `flags` and Clerc automatically accepts both `--kebab-case` and `--camelCase` on the command line.
+Configure commands with `--long` options, `-s` short aliases, or environment variables. Define camelCase keys in `flags`; Clerc accepts both `--kebab-case` and `--camelCase` on the command line.
 
 ## Shorthand vs Full Definition
 
-When a flag only needs a type, pass the constructor or schema directly. Use an options object when adding metadata, defaults, `required`, or array bounds:
+Pass a constructor or schema directly when a flag only needs a type, or pass an options object for aliases, defaults, `required`, `env`, or array constraints:
 
 ```ts
 import { Types, command } from "clerc";
@@ -19,7 +19,7 @@ const serve = command("serve", {
     host: String, // shorthand: string | undefined
     token: {
       type: String,
-      required: true, // inferred as `string` (never undefined)
+      required: true, // inferred as string
       env: "ACME_TOKEN",
       placeholder: "<secret>",
       description: "API authentication token",
@@ -42,17 +42,15 @@ const serve = command("serve", {
 
 ## Supported CLI Syntax
 
-Clerc's built-in POSIX argv parser supports all standard flag conventions:
-
 - **Long flags**: `--port 8080` or `--port=8080`
 - **Short flags**: `-p 8080`, `-p=8080`, or attached `-p8080`
 - **Bundled short flags**: `-vrn` expands to `-v -r -n`; `-vo dist` sets `-v` and passes `dist` to `-o`
-- **Boolean negation**: `Boolean` flags are negatable by default (`--no-cache` sets `cache: false`, and `--help` automatically shows `--cache, --no-cache` when `default: true`). Set `negatable: false` to disable.
-- **Explicit boolean literals**: `--cache=false`, `--cache=0`, `--cache=true`, `--cache=1`
+- **Boolean negation**: `Boolean` flags support `--no-<flag>` by default (`--help` shows `--cache, --no-cache` when `default: true`). Set `negatable: false` to disable.
+- **Explicit boolean values**: `--cache=false`, `--cache=0`, `--cache=true`, `--cache=1`
 
 ## Repeatable Arrays, Delimiters, and Counters
 
-Set `multiple: true` to collect repeatable occurrences into an array (with optional `delimiter`, `unique`, `minItems`, and `maxItems`), or use `Types.Counter` to count repeated short/long flags:
+Set `multiple: true` to collect repeated values into an array (with optional `delimiter`, `unique`, `minItems`, and `maxItems`), or use `Types.Counter` to count repeated occurrences:
 
 ```ts
 import { Types, command } from "clerc";
@@ -70,7 +68,7 @@ const build = command("build", {
       delimiter: ",",
       description: "Release tags",
     },
-    // Counter: Types.Counter counts occurrences: -vvv -> 3 (defaults to 0)
+    // Counter: -vvv -> 3 (defaults to 0)
     verbose: {
       type: Types.Counter,
       short: "v",
@@ -90,7 +88,7 @@ const build = command("build", {
 
 ## Optional-Value Flags (`implicitValue`)
 
-Flags like `node --inspect` or `git log --color` accept an optional `=value`, falling back to `implicitValue` when passed bare and `default` (or `undefined`) when omitted:
+For flags like `node --inspect` or `git log --color` that accept an optional `=value`, set `implicitValue`. Passing the flag bare uses `implicitValue`; omitting it uses `default` (or `undefined`):
 
 ```ts
 import { command } from "clerc";
@@ -115,15 +113,15 @@ const dev = command("dev", {
 });
 ```
 
-::: info Why `=` is required for explicit values
-To avoid ambiguously swallowing the next positional argument (e.g. `acme dev -I src/index.ts`), pass explicit values attached via `=` (`--inspect=9230` or `-I9230`).
+::: info Use `=` for explicit values
+Pass explicit values attached to the flag (`--inspect=9230` or `-I9230`) so a following positional argument like `acme dev -I src/index.ts` stays a positional.
 :::
 
 <CliPlayground demo="flags/implicitValue" />
 
 ## Lazy Defaults, Env Parsing, and Visibility
 
-- **Lazy default functions**: Pass `default: () => ...` so dynamic values (or fresh arrays) are computed per run. Attach a `.display` property on the function to customize how `--help` prints `[default: ...]`:
+- **Lazy default functions**: Pass `default: () => ...` to compute a fresh value on each run. Set `.display` on the function to customize how `--help` prints `[default: ...]`:
   ```ts
   import type { DefaultValueFunction } from "clerc";
   import { command } from "clerc";
@@ -142,8 +140,8 @@ To avoid ambiguously swallowing the next positional argument (e.g. `acme dev -I 
   - `Boolean` flags parse `true` / `1` / `false` / `0` (case-insensitive).
   - `Types.Counter` parses a non-negative integer (`2` → `2`) or a boolean literal (`true` → `1`, `false` → `0`).
   - `multiple: true` array flags split the env string by `delimiter ?? ","` and trim each item.
-  - Required flags satisfied by `env` pass without error; if both argv and `env` are missing, Clerc appends a hint mentioning the variable name.
-- **Visibility and deprecation**: Set `hidden: true` to omit a flag from `--help`, completions, and MCP schemas (it still parses when passed), or `deprecated: true | "use --new-flag"` to tag it in `--help` and emit a `stderr` warning when used.
+  - A `required` flag can be satisfied by `env`. If both argv and `env` are missing, the error mentions the variable name.
+- **Visibility and deprecation**: Set `hidden: true` to omit a flag from `--help`, completions, and MCP schemas while keeping it parseable. Set `deprecated: true | "use --new-flag"` to mark it in `--help` and warn on `stderr` when used.
 
 ## `FlagOptions` Reference
 
@@ -155,7 +153,7 @@ To avoid ambiguously swallowing the next positional argument (e.g. `acme dev -I 
 | `description`   | `string`                       | Description shown in `--help`, completions, and MCP tool schemas.                                   |
 | `placeholder`   | `string`                       | Custom value placeholder in `--help` (defaults to `<type>`).                                        |
 | `default`       | `T \| DefaultValueFunction<T>` | Default value or lazy factory (mutually exclusive with `required: true`).                           |
-| `implicitValue` | `T \| DefaultValueFunction<T>` | Value used when passed bare without `=value` (single-value flags only).                             |
+| `implicitValue` | `T \| DefaultValueFunction<T>` | Value used when passed bare (single-value flags only).                                              |
 | `required`      | `boolean`                      | Require the flag via argv or `env` (throws `MissingRequiredFlagError`).                             |
 | `env`           | `string`                       | Environment variable fallback name.                                                                 |
 | `multiple`      | `boolean`                      | Collect repeated occurrences into an array.                                                         |
@@ -163,7 +161,7 @@ To avoid ambiguously swallowing the next positional argument (e.g. `acme dev -I 
 | `unique`        | `boolean`                      | Reject duplicate items on array flags.                                                              |
 | `minItems`      | `number`                       | Minimum item count on array flags.                                                                  |
 | `maxItems`      | `number`                       | Maximum item count on array flags.                                                                  |
-| `negatable`     | `boolean`                      | Enable/disable `--no-<flag>` for `Boolean` flags (default `true`).                                  |
+| `negatable`     | `boolean`                      | Enable or disable `--no-<flag>` for `Boolean` flags (default `true`).                               |
 | `group`         | `string`                       | Assign flag to a named `--help` group (alternative to `group(title, ...)`).                         |
 | `hidden`        | `boolean`                      | Hide from `--help`, completions, and MCP schemas.                                                   |
 | `deprecated`    | `boolean \| string`            | Mark deprecated in `--help` and warn on `stderr` when passed.                                       |
@@ -173,4 +171,4 @@ To avoid ambiguously swallowing the next positional argument (e.g. `acme dev -I 
 ## Constraints and Shared Flags
 
 - **Constraints and groups**: `flags` accepts a plain object, `group(title, flags)`, constraint combinators (`oneOf`, `exclusive`, `together`, `atLeastOne`), or an array combining them. See [Constraints](/guide/constraints).
-- **Sharing flags across commands**: Define shared flags in a `middleware({ flags: { ... } })` and pass it to `use: [mw]` on commands (for full static typing inside `run(ctx)`) and `use(mw, commands)` or `cli({ use: [mw] })`. If a command defines a local flag with the same name as a middleware or global flag, the local flag's type and behavior take precedence.
+- **Sharing flags across commands**: Define shared flags in `middleware({ flags: { ... } })`, attach with `use: [mw]` on commands (for typed `ctx.flags` inside `run`), and scope via `use(mw, commands)` or `cli({ use: [mw] })`. A command's own flag overrides a middleware or global flag of the same name.

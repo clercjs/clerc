@@ -4,7 +4,7 @@ title: "@clerc/docgen"
 
 # @clerc/docgen
 
-Generate Unix `man(7)` pages (compatible with `groff` and `mandoc`) and GitHub-Flavored Markdown reference documentation from your Clerc CLI.
+Generate Unix `man(7)` pages and Markdown reference documentation from your Clerc CLI.
 
 ## Installation
 
@@ -67,7 +67,7 @@ const fullReadme = await renderSingleMarkdown(app, { headingLevel: 2 });
 
 | Export                                           | Returns                       | Description                                                                  |
 | ------------------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------- |
-| `renderManPage(source, commandPath?, options?)`  | `Promise<string>`             | Render a single command's `man(7)` roff page.                                |
+| `renderManPage(source, commandPath?, options?)`  | `Promise<string>`             | Render a single command's `man(7)` page.                                     |
 | `buildManPages(source, options?)`                | `Promise<GeneratedDocFile[]>` | Build all man pages in memory (`<name>.1`, `<name>-<subcommand>.1`, ...).    |
 | `generateManPages(source, outDir, options?)`     | `Promise<string[]>`           | Write all man pages to `outDir` and return the written file paths.           |
 | `renderMarkdown(source, commandPath?, options?)` | `Promise<string>`             | Render a single command's Markdown reference page.                           |
@@ -95,7 +95,7 @@ const fullReadme = await renderSingleMarkdown(app, { headingLevel: 2 });
 | `authors`  | `readonly string[]` | —                    | Optional `AUTHORS` section entries.                  |
 | `homepage` | `string`            | —                    | Optional homepage URL appended to `SEE ALSO`.        |
 
-Man pages automatically derive `NAME`, `SYNOPSIS`, `DESCRIPTION`, `ARGUMENTS`, `COMMANDS` / `SUBCOMMANDS`, `OPTIONS`, `GLOBAL OPTIONS`, `ENVIRONMENT` (from all bound `env` variables), `EXAMPLES`, `NOTES`, and `SEE ALSO` cross-references.
+Man pages automatically include `NAME`, `SYNOPSIS`, `DESCRIPTION`, `ARGUMENTS`, `COMMANDS` / `SUBCOMMANDS`, `OPTIONS`, `GLOBAL OPTIONS`, `ENVIRONMENT` (from bound `env` variables), `EXAMPLES`, `NOTES`, and `SEE ALSO` cross-references.
 
 ### Markdown (`MarkdownOptions`)
 

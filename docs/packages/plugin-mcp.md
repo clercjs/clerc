@@ -4,7 +4,7 @@ title: "@clerc/plugin-mcp"
 
 # @clerc/plugin-mcp
 
-Expose your Clerc CLI as a Model Context Protocol (MCP) server over stdio or Streamable HTTP. Every runnable command becomes a typed MCP tool that AI clients (Claude Code, Cursor, Claude Desktop, etc.) invoke through your CLI parser, validation, and middleware pipeline.
+Expose a Clerc CLI as a Model Context Protocol (MCP) server over stdio or Streamable HTTP. Runnable commands become typed MCP tools for clients like Claude Code, Cursor, and Claude Desktop, using your CLI's validation and middlewares.
 
 ## Installation
 
@@ -22,7 +22,7 @@ npm install @clerc/plugin-mcp
 
 ## Usage
 
-Add `mcp()` directly to `commands: [...]`:
+Add `mcp()` to `commands: [...]`:
 
 ```ts
 import { mcp } from "@clerc/plugin-mcp";
@@ -89,8 +89,8 @@ The `mcp` subcommand accepts these runtime flags:
 
 | Flag             | Type      | Default | Description                                                    |
 | ---------------- | --------- | ------- | -------------------------------------------------------------- |
-| `--http`         | `boolean` | `false` | Serve over Streamable HTTP on `127.0.0.1` instead of stdio.    |
-| `--port`         | `number`  | `3000`  | Port to listen on when `--http` is enabled (`/mcp`).           |
+| `--http`         | `boolean` | `false` | Use Streamable HTTP on `127.0.0.1` (`/mcp`).                   |
+| `--port`         | `number`  | `3000`  | Port to listen on when `--http` is enabled.                    |
 | `--cwd`          | `string`  | —       | Working directory for running commands.                        |
 | `--include`      | `string`  | —       | Comma-separated command names/paths to expose (and subtrees).  |
 | `--exclude`      | `string`  | —       | Comma-separated command names/paths to hide (and subtrees).    |
@@ -108,11 +108,11 @@ The `mcp` subcommand accepts these runtime flags:
 | `bin`          | `readonly string[]`                                             | Current runtime, `execArgv`, and script | Command used to launch the CLI when `execute` is `"spawn"` and by `--print-config`.                |
 | `env`          | `Readonly<Record<string, string>>`                              | `{}`                                    | Extra environment variables merged into spawned child processes (`CLERC_MCP=1`, `NO_COLOR=1`).     |
 | `maxOutput`    | `number`                                                        | `50_000`                                | Maximum characters returned per tool call before truncation.                                       |
-| `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                       | Hook receiving the underlying `McpServer` and `CliModel` to register prompts, resources, or tools. |
+| `setup`        | `(server: McpServer, model: CliModel) => void \| Promise<void>` | —                                       | Hook receiving the `McpServer` and `CliModel` to register extra prompts, resources, or tools.      |
 
 ## `meta.mcp` Reference
 
-Importing `@clerc/plugin-mcp` augments `CommandCustomMeta`, `FlagCustomMeta`, and `ArgCustomMeta`. Built-in commands and `hidden: true` commands stay hidden unless `meta.mcp.enabled: true` is set.
+Importing `@clerc/plugin-mcp` augments `CommandCustomMeta`, `FlagCustomMeta`, and `ArgCustomMeta`. Built-in commands and `hidden: true` commands are excluded unless `meta.mcp.enabled: true` is set.
 
 ### Command (`CommandCustomMeta.mcp`)
 

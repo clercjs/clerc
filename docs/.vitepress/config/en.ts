@@ -4,9 +4,9 @@ import type { DefaultTheme, LocaleSpecificConfig } from "vitepress";
 
 import { getNavigation } from "../utils/navigation.ts";
 
-const pluginNavigation = await getNavigation(
-  join(import.meta.dirname, "..", "..", "official-plugins"),
-  "/official-plugins",
+const packageNavigation = await getNavigation(
+  join(import.meta.dirname, "..", "..", "packages"),
+  "/packages",
 );
 
 const sidebar: DefaultTheme.Config["sidebar"] = [
@@ -37,8 +37,8 @@ const sidebar: DefaultTheme.Config["sidebar"] = [
     items: [{ text: "Testing", link: "/guide/testing" }],
   },
   {
-    text: "Official Plugins",
-    items: pluginNavigation,
+    text: "Packages",
+    items: packageNavigation,
   },
 ];
 
@@ -50,7 +50,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
     siteTitle: "Clerc",
     nav: [
       { text: "Guide", link: "/guide/getting-started" },
-      { text: "Official Plugins", items: pluginNavigation },
+      { text: "Packages", items: packageNavigation },
       { text: "Members", link: "/members" },
     ],
     sidebar,

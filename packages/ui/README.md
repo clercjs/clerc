@@ -1,8 +1,6 @@
 # @clerc/ui
 
-Standalone Clerc-styled terminal UI kit — right-aligned word-label logger, boxes, spinners, and interactive prompts built on `@clack/core`.
-
-Works with `clerc` or completely standalone in any Node.js CLI or script.
+Terminal UI kit with logging, callout boxes, spinners, and interactive prompts. Works with `clerc` or standalone in any Node.js CLI.
 
 ## Installation
 

@@ -4,7 +4,11 @@ title: "@clerc/plugin-prompts"
 
 # @clerc/plugin-prompts
 
-Middleware that automatically prompts for missing required arguments and flags in interactive TTY sessions. Enum types map to `select` (or `multiselect` for variadic/array fields), invalid answers are validated inline using your Clerc schemas, and CI or piped runs still fail with standard missing-input errors.
+Middleware that prompts for missing required arguments and flags in interactive TTY sessions. Enum types use `select` (or `multiselect` for array and variadic fields), and answers validate inline against your Clerc schemas.
+
+::: info Non-TTY & CI
+In CI or non-TTY environments, prompting is skipped and Clerc reports missing required inputs as usual.
+:::
 
 ## Installation
 
@@ -63,7 +67,7 @@ const app = cli({
 await app.runMain();
 ```
 
-Try `deploy` (triggers prompts and inline integer validation on `--port`) vs passing all flags upfront:
+Try `deploy` (prompts for missing inputs and validates `--port` inline) vs passing all flags upfront:
 
 <CliPlayground demo="plugin-prompts/fallbackPrompts" />
 
@@ -71,20 +75,20 @@ Try `deploy` (triggers prompts and inline integer validation on `--port`) vs pas
 
 In addition to all `PromptCommonOptions` (`input`, `output`, `signal`, `accessible`, `theme`, `color`, `unicode`), `fallbackPrompts()` accepts:
 
-| Option       | Type                               | Default                          | Description                                            |
-| ------------ | ---------------------------------- | -------------------------------- | ------------------------------------------------------ |
-| `when`       | `(ctx: ResolveContext) => boolean` | `isTTY && isInputTTY && !env.CI` | Guard controlling whether missing inputs are prompted. |
-| `cancelCode` | `number`                           | `130`                            | Exit code passed to `ctx.exit()` when a user cancels.  |
+| Option       | Type                               | Default                          | Description                                           |
+| ------------ | ---------------------------------- | -------------------------------- | ----------------------------------------------------- |
+| `when`       | `(ctx: ResolveContext) => boolean` | `isTTY && isInputTTY && !env.CI` | Controls whether missing inputs trigger prompts.      |
+| `cancelCode` | `number`                           | `130`                            | Exit code passed to `ctx.exit()` when a user cancels. |
 
 ## Field Metadata (`meta.prompt`)
 
-Importing `@clerc/plugin-prompts` augments `FlagCustomMeta` and `ArgCustomMeta`. Set `meta: { prompt: false }` to opt a required field out of interactive prompting, or pass a `PromptFieldOptions` object:
+Importing `@clerc/plugin-prompts` augments `FlagCustomMeta` and `ArgCustomMeta`. Set `meta: { prompt: false }` to opt a required field out of prompting, or pass a `PromptFieldOptions` object:
 
 | Field         | Type                              | Description                                                    |
 | ------------- | --------------------------------- | -------------------------------------------------------------- |
 | `message`     | `string`                          | Custom prompt label (defaults to `description` or field name). |
 | `placeholder` | `string`                          | Placeholder text for `text` prompts.                           |
-| `password`    | `boolean`                         | Render a masked `password` prompt instead of `text`.           |
+| `password`    | `boolean`                         | Use a masked `password` prompt.                                |
 | `active`      | `string`                          | Custom active label for boolean `confirm` prompts.             |
 | `inactive`    | `string`                          | Custom inactive label for boolean `confirm` prompts.           |
 | `options`     | `readonly PromptOption<string>[]` | Explicit choice list (overrides auto-extracted enum options).  |

@@ -4,7 +4,7 @@ title: "@clerc/plugin-update-notifier"
 
 # @clerc/plugin-update-notifier
 
-零依赖的后台 npm 更新检查中间件。命令运行期间并发查询最新版本，结果缓存在 `$XDG_CACHE_HOME/clerc-update-notifier`，命令结束后通过 `ctx.log.box.warn` 输出升级提示，不会阻塞短时命令退出。
+在命令运行期间检查 npm 新版本的中间件。结果缓存在 `$XDG_CACHE_HOME/clerc-update-notifier`，命令结束后输出升级提示。
 
 ## 安装
 
@@ -22,7 +22,7 @@ npm install @clerc/plugin-update-notifier
 
 ## 用法
 
-将 `updateNotifier()` 放在 `use: [...]` 首位，使其在命令开始时尽早发起检查，并在内层中间件完成清理后输出提示面板：
+将 `updateNotifier()` 放在 `use: [...]` 首位，使其在命令开始时发起检查，并在内层中间件结束后输出提示：
 
 ```ts
 import { updateNotifier } from "@clerc/plugin-update-notifier";
@@ -33,8 +33,8 @@ const app = cli({
   version: "2.0.0",
   use: [
     updateNotifier({
-      // 所有参数均可选，默认直接读取 ctx.model.meta.name 与 ctx.model.meta.version
-      checkIntervalMs: 1000 * 60 * 60 * 24, // 24 小时检查一次
+      // All options are optional; defaults to ctx.model.meta.name and ctx.model.meta.version
+      checkIntervalMs: 1000 * 60 * 60 * 24, // 24h
       postRunGraceMs: 250,
     }),
   ],
@@ -57,13 +57,13 @@ const app = cli({
 | `registryUrl`     | `string`                  | `"https://registry.npmjs.org"` | 自定义 npm registry 根地址。                   |
 | `installCommand`  | `string`                  | `` `npm i -g ${name}` ``       | 更新提示框中展示的升级命令。                   |
 | `timeoutMs`       | `number`                  | `1500`                         | registry 请求超时毫秒数。                      |
-| `postRunGraceMs`  | `number`                  | `250`                          | 命令结束后最多等待的毫秒数，超时直接跳过提示。 |
+| `postRunGraceMs`  | `number`                  | `250`                          | 命令结束后最多等待的毫秒数，超时则跳过提示。   |
 | `cacheDir`        | `string`                  | `$XDG_CACHE_HOME` / `~/.cache` | 覆盖检查时间戳的缓存目录。                     |
 | `fetch`           | `typeof globalThis.fetch` | `globalThis.fetch`             | 自定义 `fetch` 实现（方便测试或走代理）。      |
 
 ## 默认行为
 
-- 在 CI 环境（存在 `CI` 环境变量）、设置了 `NO_UPDATE_NOTIFIER` 或非交互终端（`!ctx.terminal.isTTY`）下自动跳过。
-- 用户传入 `-q, --quiet` 时自动静默。
-- 进入命令时立即发起检查，并在 `finally` 阶段等待内层中间件清理完毕后再打印提示框。
-- `postRunGraceMs`（默认 `250ms`）使用 `unref()` 定时器，网络较慢时也不会拖延命令退出。
+- 设置了 `CI`、`NO_UPDATE_NOTIFIER` 或非交互终端（`!ctx.terminal.isTTY`）时跳过。
+- 传入 `-q, --quiet` 时静默。
+- 进入命令时发起检查，命令与内层中间件结束后输出提示。
+- 命令结束后最多等待 `postRunGraceMs`（默认 `250ms`），超时则跳过提示。

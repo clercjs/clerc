@@ -4,10 +4,10 @@ title: "@clerc/plugin-completions"
 
 # @clerc/plugin-completions
 
-Zero-dependency static completion script generator and dynamic runtime completion engine for **Zsh**, **Bash**, **Fish**, and **PowerShell**.
+Static completion script generator and dynamic runtime completion for **Zsh**, **Bash**, **Fish**, and **PowerShell**.
 
-::: tip Fun fact...
-Every `Tab` completion menu inside this site's interactive playgrounds is powered directly by this package's own `resolveCompletions()`. Go ahead and hit `Tab` below.
+::: tip Try it live
+Every `Tab` completion menu in this site's interactive playgrounds runs directly on this package's `resolveCompletions()`. Press `Tab` in the playground below to test it.
 :::
 
 ## Installation
@@ -26,7 +26,7 @@ npm install @clerc/plugin-completions
 
 ## Usage and Custom `complete()`
 
-Pass `completions()` directly inside `commands: [...]` (`commands` flattens nested arrays automatically, so no `...` spread is needed). Subcommands, aliases, flags, `Types.Enum(...)` values, static `complete` declarations, and built-in `help [command...]` paths compile directly into the generated shell script. Any command, argument, or flag can also provide a sync or `async` `complete(ctx)` function that invokes `<cli> complete -- ...` only when completing that slot:
+Add `completions()` to `commands: [...]`. Subcommands, aliases, flags, `Types.Enum(...)` values, static `complete` entries, and `help` paths compile into the generated shell script. Any command, argument, or flag can also define a sync or `async` `complete(ctx)` function for runtime suggestions:
 
 ```ts
 import { completions } from "@clerc/plugin-completions";
@@ -79,20 +79,20 @@ const app = cli({
 await app.runMain();
 ```
 
-You can also attach `complete(ctx)` directly on command options (`command("checkout <branch>", { async complete(ctx) { ... }, run(ctx) {} })`), or set `complete: false` on any command, argument, or flag to exclude it from completions.
+You can also define `complete(ctx)` directly on a command (`command("checkout <branch>", { async complete(ctx) { ... }, run(ctx) {} })`), or set `complete: false` on any command, argument, or flag to exclude it from completions.
 
 <CliPlayground demo="plugin-completions/dynamicCompletions" />
 
 ## `Complete` Helpers and Options
 
-Use `Complete` (exported from `"clerc"`) for declarative completion directives without writing custom callbacks:
+Import `Complete` from `"clerc"` for common completion strategies:
 
 | Helper                           | Behavior                                                                                       |
 | -------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `Complete.file(...extensions)`   | Shell file completion (optionally filtered by extensions, e.g. `Complete.file("ts", "json")`). |
 | `Complete.dir()`                 | Shell directory-only completion.                                                               |
 | `Complete.list(items, options?)` | Static candidate list with optional `{ allowFiles?, noSpace?, keepOrder? }`.                   |
-| `Complete.none`                  | Equivalent to `false`; suppresses completion suggestions and file fallback.                    |
+| `Complete.none`                  | Disables completion suggestions and file fallback (equivalent to `false`).                     |
 
 `completions(options?)` accepts:
 
@@ -102,7 +102,7 @@ Use `Complete` (exported from `"clerc"`) for declarative completion directives w
 
 ## Activating in Your Shell
 
-Install completions for your current shell (or pass `zsh`, `bash`, `fish`, or `powershell` explicitly):
+Install completions for your current shell (or specify `zsh`, `bash`, `fish`, or `powershell`):
 
 ```sh
 acme completions install
@@ -137,8 +137,8 @@ acme completions powershell | Out-String | Invoke-Expression
 ## What Gets Completed and Programmatic API
 
 - Multi-level subcommands, namespaces, and command aliases
-- Built-in `help [command...]` at arbitrary subcommand depth (`acme help <TAB>`, `acme help db <TAB>`)
-- Kebab-case long flags (`--dry-run`), `--no-*` negations, short flags (`-r`), `--flag=value`, and comma-delimited array flags
-- Constraint-aware filtering: `exclusive` and `oneOf` automatically hide conflicting flags once a partner is already present
+- Built-in `help [command...]` at any subcommand depth (`acme help <TAB>`, `acme help db <TAB>`)
+- Kebab-case long flags (`--dry-run`), `--no-*` negations, short flags (`-r`), `--flag=value`, and delimited array flags
+- Constraint-aware filtering: `exclusive` and `oneOf` hide conflicting flags once a partner is present
 - `Types.Enum(...)` and Standard JSON Schema `enum` values on flags and arguments
 - Programmatic helpers exported from `@clerc/plugin-completions`: `renderCompletionScript`, `resolveCompletions`, `formatCompletionOutput`, `installCompletions`, `uninstallCompletions`, `resolveInstallPlan`, `detectShell`, `SUPPORTED_SHELLS`, and `ShellCompDirective`

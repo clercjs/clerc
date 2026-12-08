@@ -4,7 +4,7 @@ title: Getting Started
 
 # Getting Started
 
-Clerc is a typed CLI framework for Node.js built around small, composable functions. `--help`, `--version`, `-v`/`-q` verbosity, strict flag checking, typo suggestions, and a structured logger are built into `clerc` out of the box.
+Clerc is a typed CLI framework for Node.js. `--help`, `--version`, `-v`/`-q` verbosity, strict flag checking, typo suggestions, and a terminal logger are built in.
 
 ## Installation
 
@@ -83,9 +83,9 @@ const app = cli({
 await app.runMain();
 ```
 
-Hover over `env`, `region`, `port`, or `dryRun` in the code block above to inspect the exact TypeScript types inferred from your signature and schema.
+Hover over `env`, `region`, `port`, or `dryRun` to inspect the types inferred from the command signature and flag definitions.
 
-Run it directly:
+Run it:
 
 <TerminalWindow command="node cli.ts deploy prod -p 8080 -n" :lines='[" {brand:step} {bold:Deploying to prod (us-east-1)}","      {faint:│} {muted:port=8080}"," {cyan:info} {faint:╭─} {bold:Dry run} {faint:───────────────────────────────╮}","      {faint:│}  {muted:No remote resources were modified.}     {faint:│}","      {faint:╰─────────────────────────────────────────╯}"]' />
 
@@ -95,24 +95,20 @@ Run it directly:
 
 ## `runMain()` vs `run()`
 
-Clerc separates process-level execution from pure invocation:
+| Method                         | Behavior                                                                      | Best for                                      |
+| ------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------- |
+| `await app.runMain()`          | Reads `process.argv`, prints diagnostics on failure, sets `process.exitCode`. | Your CLI entry file (`bin`).                  |
+| `await app.run(argv, options)` | Runs with an explicit `argv` and optional `terminal`; returns the result.     | Unit tests, sub-invocations, and MCP servers. |
 
-| Method                         | Behavior                                                                                                           | Best for                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| `await app.runMain()`          | Reads `process.argv`, prints diagnostics on failure, and sets `process.exitCode` without calling `process.exit()`. | Your CLI entry file (`bin`).                  |
-| `await app.run(argv, options)` | Runs against an explicit `argv` and optional `terminal` without mutating `process.exitCode`.                       | Unit tests, sub-invocations, and MCP servers. |
+## Packages
 
-## Ecosystem Packages
-
-Install only what your CLI needs:
-
-| Package                                                                     | Purpose                                                                                                          |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `clerc`                                                                     | Core combinators (`cli`, `command`, `middleware`, `group`, `use`), POSIX parser, help, diagnostics, and schemas. |
-| [`@clerc/ui`](/guide/ui)                                                    | Standalone terminal UI kit: logger, boxes, spinners, and prompts (re-exported by `clerc` and `clerc/prompts`).   |
-| `@clerc/theme`                                                              | Zero-dependency ANSI styling and terminal capability detection (re-exported by `clerc`).                         |
-| [`@clerc/plugin-completions`](/official-plugins/plugin-completions)         | Shell completion commands (`completions()`) for Bash, Zsh, Fish, and PowerShell.                                 |
-| [`@clerc/plugin-mcp`](/official-plugins/plugin-mcp)                         | Exposes your CLI as a Model Context Protocol server (`mcp()`) over stdio and Streamable HTTP.                    |
-| [`@clerc/plugin-update-notifier`](/official-plugins/plugin-update-notifier) | Non-blocking background npm update checker middleware (`updateNotifier()`).                                      |
-| [`@clerc/plugin-prompts`](/official-plugins/plugin-prompts)                 | Automatically prompts for missing required args & flags on interactive TTYs (`fallbackPrompts()`).               |
-| [`@clerc/docgen`](/official-plugins/docgen)                                 | Generates Unix `man(7)` pages and Markdown reference docs from your CLI.                                         |
+| Package                                                             | Purpose                                                                                                            |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `clerc`                                                             | Core CLI framework: commands, flags, args, schemas, help, diagnostics, and terminal UI.                            |
+| [`@clerc/ui`](/guide/ui)                                            | Standalone terminal UI package: logger, boxes, spinners, and prompts (re-exported by `clerc` and `clerc/prompts`). |
+| `@clerc/theme`                                                      | Terminal color theme and styling helpers (re-exported by `clerc`).                                                 |
+| [`@clerc/plugin-completions`](/packages/plugin-completions)         | Shell completions (`completions()`) for Bash, Zsh, Fish, and PowerShell.                                           |
+| [`@clerc/plugin-mcp`](/packages/plugin-mcp)                         | Expose a CLI as a Model Context Protocol server (`mcp()`) over stdio or Streamable HTTP.                           |
+| [`@clerc/plugin-update-notifier`](/packages/plugin-update-notifier) | Check npm for newer package versions (`updateNotifier()`).                                                         |
+| [`@clerc/plugin-prompts`](/packages/plugin-prompts)                 | Prompt interactively for missing required args and flags (`fallbackPrompts()`).                                    |
+| [`@clerc/docgen`](/packages/docgen)                                 | Generate Unix `man(7)` pages and Markdown reference docs from your CLI.                                            |

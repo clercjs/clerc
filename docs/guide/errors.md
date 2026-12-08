@@ -4,7 +4,7 @@ title: Error Handling
 
 # Error Handling
 
-Parse, validation, and constraint errors exit with code `2` (usage error) and automatically attach the command's `usage` line and `--help` hint. Schema configuration errors (`InvalidSchemaError`) and runtime/domain `ClercError` instances exit with code `1`. For unknown commands, flags, and enum values, Clerc suggests the closest match.
+Parse, validation, and constraint errors exit with code `2` and include the command's `usage` line and `--help` hint. Schema authoring errors (`InvalidSchemaError`) and runtime `ClercError` instances exit with code `1`. Unknown commands, flags, and enum values include closest-match typo suggestions.
 
 ## Typo Suggestions
 
@@ -12,25 +12,25 @@ Parse, validation, and constraint errors exit with code `2` (usage error) and au
 
 ## Built-in Error Classes
 
-Every built-in error extends `ClercError` and carries a machine-readable `code` and `exitCode`:
+Every built-in error extends `ClercError` with a `code` and `exitCode`:
 
 | Error Class                    | `code`                    | `exitCode` | When thrown                                                                       |
 | ------------------------------ | ------------------------- | ---------- | --------------------------------------------------------------------------------- |
 | `UnknownCommandError`          | `ERR_UNKNOWN_COMMAND`     | `2`        | Subcommand does not match any command or alias (includes typo hint).              |
-| `NoCommandError`               | `ERR_NO_COMMAND`          | `2`        | Invoked without a command when `help: false` and no root `run`.                   |
+| `NoCommandError`               | `ERR_NO_COMMAND`          | `2`        | Invoked with no command when `help: false` and no root `run`.                     |
 | `UnknownFlagError`             | `ERR_UNKNOWN_FLAG`        | `2`        | Unrecognized flag under `strictFlags: true` (includes typo hint).                 |
 | `MissingRequiredFlagError`     | `ERR_MISSING_FLAG`        | `2`        | Required flag missing from both argv and `env`.                                   |
-| `MissingFlagValueError`        | `ERR_MISSING_FLAG_VALUE`  | `2`        | Value flag passed without a value (suggests `--flag=-val` if dash).               |
+| `MissingFlagValueError`        | `ERR_MISSING_FLAG_VALUE`  | `2`        | Value flag passed with no value (suggests `--flag=-val` when followed by `-`).    |
 | `MissingRequiredArgumentError` | `ERR_MISSING_ARGUMENT`    | `2`        | Required positional `<arg>` missing from argv and `env`.                          |
 | `UnexpectedArgumentError`      | `ERR_UNEXPECTED_ARGUMENT` | `2`        | Extra positional arguments beyond the command signature.                          |
 | `ValidationError`              | `ERR_VALIDATION`          | `2`        | Schema, constructor, or array bound (`unique`/`minItems`/`maxItems`) failure.     |
 | `ConstraintError`              | `ERR_CONSTRAINT`          | `2`        | Flag combinator (`oneOf`/`exclusive`/`together`/`atLeastOne`) or `check` failure. |
-| `InvalidSchemaError`           | `ERR_INVALID_SCHEMA`      | `1`        | Authoring mistake detected while compiling commands, flags, or args.              |
-| `ClercError`                   | `ERR_CLI` (default)       | `1`        | Custom domain or application errors thrown from handlers.                         |
+| `InvalidSchemaError`           | `ERR_INVALID_SCHEMA`      | `1`        | Invalid command, flag, or argument configuration.                                 |
+| `ClercError`                   | `ERR_CLI` (default)       | `1`        | Custom application errors thrown from handlers.                                   |
 
 ## Throwing `ClercError`
 
-Throw `ClercError` in your own commands to render matching diagnostics with `code`, `exitCode`, `detail`, `hints`, `usage`, and `cause`:
+Throw `ClercError` in commands to render diagnostics with `code`, `exitCode`, `detail`, `hints`, `usage`, and `cause`:
 
 ```ts
 import { ClercError, cli, command } from "clerc";
@@ -57,14 +57,14 @@ const app = cli({
 
 ::: tip Stack traces and clean exits
 
-- Set `DEBUG=1` in the environment or pass `-v` / `--verbose` to include full error stack traces in rendered diagnostics.
-- When a command wants to stop with a custom exit code **without** printing an error block or invoking `onError`, call `ctx.exit(code)` instead. See [Context](/guide/context#clean-early-exits-ctx-exit).
+- Set `DEBUG=1` or pass `-v` / `--verbose` to include stack traces in error diagnostics.
+- To stop a command with a custom exit code and skip error output and `onError`, call `ctx.exit(code)`. See [Context](/guide/context#early-exits-ctx-exit).
 
 :::
 
 ## Custom `onError` Handlers
 
-Pass `onError(err, ctx)` on `cli()`, `middleware()`, or `command()` to intercept errors in reverse registration (LIFO) order—command-level handlers run first, then inner-to-outer middleware handlers, then the root `cli` handler. Returning `true` marks the error as handled and suppresses default diagnostic printing:
+Pass `onError(err, ctx)` on `command()`, `middleware()`, or `cli()`. Handlers run from innermost to outermost (command, then inner-to-outer middlewares, then root `cli`). Return `true` to mark the error as handled and suppress default output:
 
 ```ts
 import { cli } from "clerc";
@@ -80,4 +80,4 @@ const app = cli({
 });
 ```
 
-You can also format any error manually using the exported `formatDiagnostic(error, { theme, name, commandPath, verbose, showHelpHint })` helper.
+To format an error manually, use `formatDiagnostic(error, { theme, name, commandPath, verbose, showHelpHint })`.

@@ -1,6 +1,6 @@
 # @clerc/plugin-update-notifier
 
-Zero-dependency, non-blocking npm update notifier middleware for [Clerc](https://clerc.so1ve.dev).
+Middleware that checks npm for newer package versions while your [Clerc](https://clerc.so1ve.dev) CLI runs.
 
 ## Usage
 

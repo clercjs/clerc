@@ -4,7 +4,7 @@ title: "@clerc/plugin-update-notifier"
 
 # @clerc/plugin-update-notifier
 
-Zero-dependency background npm update checker middleware. Starts checking the npm registry concurrently while the command runs, caches results on disk (`$XDG_CACHE_HOME/clerc-update-notifier`), and renders a `ctx.log.box.warn` banner after execution finishes without slowing down fast commands.
+Middleware that checks npm for newer package versions while your command runs, caches results in `$XDG_CACHE_HOME/clerc-update-notifier`, and prints an update notice after execution finishes.
 
 ## Installation
 
@@ -22,7 +22,7 @@ npm install @clerc/plugin-update-notifier
 
 ## Usage
 
-Place `updateNotifier()` at the front of `use: [...]` so it starts checking early and prints the banner after inner middlewares finish cleaning up:
+Place `updateNotifier()` first in `use: [...]` so it starts checking early and prints the notice after inner middlewares finish:
 
 ```ts
 import { updateNotifier } from "@clerc/plugin-update-notifier";
@@ -55,15 +55,15 @@ const app = cli({
 | `distTag`         | `string`                  | `"latest"`                     | npm dist-tag to check (e.g. `"next"`, `"beta"`).                    |
 | `checkIntervalMs` | `number`                  | `86_400_000` (24h)             | Minimum interval between network registry checks.                   |
 | `registryUrl`     | `string`                  | `"https://registry.npmjs.org"` | Custom npm registry base URL.                                       |
-| `installCommand`  | `string`                  | `` `npm i -g ${name}` ``       | Command displayed inside the update banner.                         |
+| `installCommand`  | `string`                  | `` `npm i -g ${name}` ``       | Command displayed inside the update notice.                         |
 | `timeoutMs`       | `number`                  | `1500`                         | Abort timeout for the registry HTTP request.                        |
-| `postRunGraceMs`  | `number`                  | `250`                          | Maximum wait after the command finishes before skipping the banner. |
+| `postRunGraceMs`  | `number`                  | `250`                          | Maximum wait after the command finishes before skipping the notice. |
 | `cacheDir`        | `string`                  | `$XDG_CACHE_HOME` / `~/.cache` | Override cache directory for storing check timestamps.              |
 | `fetch`           | `typeof globalThis.fetch` | `globalThis.fetch`             | Custom `fetch` implementation (handy in tests or proxies).          |
 
 ## Default Behavior
 
-- Automatically skipped in CI (`CI` env set), when `NO_UPDATE_NOTIFIER` is set, or when `!ctx.terminal.isTTY`.
-- Suppressed automatically when `-q, --quiet` is passed.
-- Starts the registry `fetch` on entry and prints the banner in `finally` after inner middlewares complete.
-- An unref'd `postRunGraceMs` timer (default `250ms`) ensures slow networks do not delay process exit.
+- Skipped when `CI` or `NO_UPDATE_NOTIFIER` is set, or when `!ctx.terminal.isTTY`.
+- Suppressed when `-q, --quiet` is passed.
+- Starts the registry check when the command begins and prints the notice after execution finishes.
+- Waits at most `postRunGraceMs` (default `250ms`) after the command finishes before skipping the notice.

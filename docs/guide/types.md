@@ -4,19 +4,17 @@ title: Types
 
 # Types
 
-Every flag and positional argument in Clerc goes through a single type descriptor pipeline. You can use JavaScript constructors (`String`, `Number`, `Boolean`), built-in `Types.*`, custom parser functions, or **any [Standard Schema v1](https://standardschema.dev) validator** (Zod, Valibot, ArkType).
+Flags and positional arguments share the same type system. Pass JavaScript constructors (`String`, `Number`, `Boolean`), built-in `Types.*`, custom parser functions, or any [Standard Schema v1](https://standardschema.dev) validator (Zod, Valibot, ArkType).
 
-One schema automatically drives five places:
+One schema drives five places:
 
 1. **Runtime validation and transformation** (sync or async)
-2. **TypeScript output type inference** on `ctx.args` and `ctx.flags`
-3. **`--help` placeholder labels** (e.g. `<staging|prod>`, `<1..65535>`)
-4. **Shell tab-completion candidates** (enum values complete automatically in `@clerc/plugin-completions`)
+2. **TypeScript type inference** on `ctx.args` and `ctx.flags`
+3. **`--help` placeholders** (e.g. `<staging|prod>`, `<1..65535>`)
+4. **Shell completion candidates** (enum values complete in `@clerc/plugin-completions`)
 5. **MCP tool `inputSchema`** (via Standard JSON Schema v1 in `@clerc/plugin-mcp`)
 
 ## Built-in `Types`
-
-`clerc` ships zero-dependency Standard Schema v1 helpers under `Types`:
 
 | Helper                           | Options                                                            | Output type       |
 | -------------------------------- | ------------------------------------------------------------------ | ----------------- |
@@ -27,7 +25,7 @@ One schema automatically drives five places:
 | `Types.Regex(pattern, display?)` | Shorthand for `Types.String({ pattern, display })`                 | `string`          |
 | `Types.Counter`                  | Counts repeated flag occurrences (`-vvv` → `3`, default `0`)       | `number`          |
 
-Native constructors are also supported directly: `String` passes raw strings through, `Number` parses finite numbers (rejecting empty strings and `NaN` with `ValidationError`), and `Boolean` creates a negatable boolean flag defaulting to `false`.
+Native constructors also work directly: `String` keeps raw strings, `Number` parses finite numbers (and throws `ValidationError` on empty strings or `NaN`), and `Boolean` creates a negatable flag defaulting to `false`.
 
 ```ts
 import { Types, command } from "clerc";
@@ -40,7 +38,7 @@ const release = command("release <channel>", {
   flags: {
     // Displays <1..65535>, validates inclusive integer bounds
     port: { type: Types.Integer({ min: 1, max: 65_535 }), default: 3000 },
-    // Displays >=1, rejects floats like "1.5" or empty strings
+    // Displays >=1, validates integer >= 1
     workers: { type: Types.Integer({ min: 1 }), default: 4 },
     // Displays <0..1>, validates floating-point bounds
     ratio: { type: Types.Number({ min: 0, max: 1 }) },
@@ -68,7 +66,7 @@ const release = command("release <channel>", {
 
 ## Standard Schema v1 (Zod, Valibot, ArkType)
 
-Pass any Standard Schema v1 object directly as `type`. No adapter package is needed:
+Pass any Standard Schema v1 object directly as `type`:
 
 ::: code-group
 
@@ -138,11 +136,11 @@ const invite = command("invite <email>", {
 
 :::
 
-Async Standard Schema validators are also supported. When a schema exposes Standard JSON Schema `enum` values (including `Types.Enum` and Zod v4 `z.enum`), mistyped values automatically receive a typo hint (`a similar value exists: '...'`).
+Async Standard Schema validators are supported too. When a schema exposes Standard JSON Schema `enum` values (such as `Types.Enum` or Zod v4 `z.enum`), mistyped input gets a typo suggestion (`a similar value exists: '...'`).
 
 ## Custom Parser Functions
 
-Any function `(raw: string) => T` is a valid type. Throw an `Error` to report a structured `ValidationError`, and attach an optional `.display` string to customize the `<placeholder>` shown in `--help`:
+Any function `(raw: string) => T` works as a type. Throw an `Error` to fail with a `ValidationError`, and set `.display` to customize the `<placeholder>` in `--help`:
 
 ```ts
 import type { TypeFunction } from "clerc";

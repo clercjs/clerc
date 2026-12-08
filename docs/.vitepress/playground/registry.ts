@@ -4,7 +4,7 @@ type PlaygroundModule = Readonly<Record<string, PlaygroundScenario>>;
 
 const globModules = import.meta.glob<PlaygroundModule>([
   "../../guide/*.playground.ts",
-  "../../official-plugins/*.playground.ts",
+  "../../packages/*.playground.ts",
 ]);
 
 const loadersByFile = new Map<string, () => Promise<PlaygroundModule>>();

@@ -4,7 +4,7 @@ title: Commands
 
 # Commands
 
-In Clerc, each command is an immutable value created with `command(spec, options)` and assembled into `cli({ commands: [...] })`.
+Define commands with `command(spec, options)` and pass them to `cli({ commands: [...] })`.
 
 ## Defining Commands
 
@@ -35,7 +35,7 @@ const app = cli({
 
 ## Subcommands and Namespaces
 
-Nest child commands under `commands: [...]` on a parent `command()`. A parent without a `run` handler or `default` acts as a **namespace**: invoking `acme db` prints subcommand help for `db`, while mistyping `acme db migrat` suggests `db migrate`.
+Nest child commands under `commands: [...]` on a parent `command()`. A parent with neither `run` nor `default` acts as a **namespace**: running `acme db` prints subcommand help for `db`, and mistyping `acme db migrat` suggests `db migrate`.
 
 ```ts
 import { cli, command } from "clerc";
@@ -68,13 +68,13 @@ const app = cli({
 });
 ```
 
-Single-word aliases resolve under the command's parent namespace (`acme db m`), while multi-word aliases register at the full path from root (for example, `aliases: ["db m"]` on a nested command). Global and parent flags can appear **before or after** subcommand names on the command line: both `acme -v db migrate` and `acme db migrate -v` resolve to `db migrate`.
+Single-word aliases resolve under the parent namespace (`acme db m`). Multi-word aliases register from the root (such as `aliases: ["db m"]`). Global and parent flags work **before or after** subcommand names: `acme -v db migrate` and `acme db migrate -v` are equivalent.
 
 <CliPlayground demo="commands/subcommands" />
 
-## Lexical Scoping (`use` and `group`)
+## Scoping and Grouping (`use` and `group`)
 
-Use `use(middlewares, commands)` to attach shared flags, `setup` state, lifecycle hooks, and `onError` handlers to a specific subset of commands without leaking them to sibling commands. Combine with `group(title, commands)` to organize `--help` output:
+Use `use(middlewares, commands)` to apply shared flags, `setup` state, hooks, and `onError` handlers to a specific subset of commands. Combine with `group(title, commands)` to organize `--help` output:
 
 ```ts
 import { cli, command, group, middleware, use } from "clerc";
@@ -93,7 +93,6 @@ const deploy = command("deploy", {
 
 const serve = command("serve", {
   run(ctx) {
-    // Unaffected by withAuth (--token is neither required nor accepted here)
     ctx.log.info("Starting local server");
   },
 });
@@ -105,11 +104,11 @@ const app = cli({
 });
 ```
 
-Notice `commands: [...]` flattens nested arrays automatically, so `group(...)` and `use(...)` compose directly without `...` spreads.
+`commands` flattens nested arrays automatically, so `group(...)` and `use(...)` can be nested directly.
 
 ## Single-Command CLIs
 
-If your tool does not have subcommands (like `curl` or `bumpp`), pass `run` directly to `cli(options)` or `cli(spec, options)`:
+For tools with no subcommands (like `curl` or `bumpp`), pass `run` directly to `cli(options)` or `cli(spec, options)`:
 
 ::: code-group
 
@@ -150,7 +149,7 @@ const app = cli("[files...]", {
 
 ## Default Subcommand (`default`)
 
-Tools like `vite` expose subcommands (`vite build`, `vite preview`), yet running bare `vite` or `vite ./my-app` invokes `vite dev`. Pass the target `Command` object directly to `default` on `cli()` or any namespace `command()`:
+Tools like `vite` expose subcommands (`vite build`, `vite preview`) while bare `vite` or `vite ./my-app` runs `vite dev`. Pass the target command to `default` on `cli()` or a namespace `command()`:
 
 ```ts
 import { cli, command } from "clerc";
@@ -176,23 +175,23 @@ const app = cli({
 });
 ```
 
-How Clerc resolves `default`:
+Routing rules for `default`:
 
 - `vite` or `vite -p 3000` runs `dev`.
-- `vite --help` or `vite --version` prints root help (with `[default]` next to `dev`) or the version.
-- If `dev` accepts positional arguments (`dev [root]`), `vite ./app` forwards `./app` to `dev`.
-- If `dev` takes **no** positional arguments, `vite biuld` still throws `UnknownCommandError` and suggests `'build'`.
-- When a parent command instead has its own distinct signature unrelated to any subcommand (such as `pr [id]` alongside `pr ls`), pass `run` directly on the parent `command("pr [id]", { commands: [prLs], run })`.
+- `vite --help` prints root help with `[default]` next to `dev`; `vite --version` prints the version.
+- When `dev` accepts positional arguments (`dev [root]`), `vite ./app` forwards `./app` to `dev`.
+- When `dev` takes no positional arguments, `vite biuld` throws `UnknownCommandError` and suggests `'build'`.
+- If a parent command has its own distinct signature alongside subcommands (such as `pr [id]` with `pr ls`), define `run` directly on the parent `command("pr [id]", { commands: [prLs], run })`.
 
 <CliPlayground demo="commands/defaultCommand" />
 
-## Wrapper Commands (`stopParsing`)
+## Forwarding Arguments (`stopParsing`)
 
-When building a task runner or wrapper command where trailing flags belong to a child process rather than your CLI, configure `stopParsing`. Once triggered, the matching token and all remaining tokens are kept as raw positionals and bound to `ctx.args`:
+For wrapper commands that pass trailing flags to a child process, set `stopParsing`. Once triggered, the matching token and all remaining tokens are bound as raw positionals in `ctx.args`:
 
-- `"first-positional"`: stop parsing flags at the first positional argument (ideal for `npx`-style `exec <cmd> [args...]`).
-- `"unknown-flag"`: stop parsing flags at the first unrecognized flag and forward it without triggering `UnknownFlagError`.
-- `(token) => boolean`: a stateless predicate receiving `{ kind, raw, index, positionalCount }` for custom rules (such as stopping at the Nth positional or a custom sentinel token).
+- `"first-positional"`: stop parsing flags at the first positional argument (for `npx`-style `exec <cmd> [args...]`).
+- `"unknown-flag"`: stop parsing flags at the first unrecognized flag and forward it as a positional.
+- `(token) => boolean`: receives `{ kind, raw, index, positionalCount }` and stops parsing when it returns `true`.
 
 ```ts
 import { command } from "clerc";
@@ -227,11 +226,11 @@ const runCmd = command("run <env> <script> [args...]", {
 
 <CliPlayground demo="commands/stopParsing" />
 
-## Hidden Commands, Dynamic Help Metadata, and Lazy Handlers
+## Hidden Commands, Dynamic Help, and Lazy Loading
 
-- **Hidden commands (`hidden: true`)**: Excluded from `--help`, typo suggestions, shell completions, and MCP tools (unless explicitly enabled via `meta.mcp.enabled: true`), while still callable directly (useful for internal plumbing like `complete`).
-- **Dynamic `examples` and `notes`**: Both `examples` and `notes` accept either a static array or a sync/async getter `(meta) => [...]` that receives `CliMeta` (`name`, `version`, `description`).
-- **Lazy-loaded handlers**: For large CLIs with heavy dependencies, dynamically `import()` inside `async run(ctx)` so `--help` and other commands pay zero module-loading cost:
+- **Hidden commands (`hidden: true`)**: Excluded from `--help`, typo suggestions, shell completions, and MCP tools (unless `meta.mcp.enabled: true` is set), while still directly invocable.
+- **Dynamic `examples` and `notes`**: Accept a static array or a sync/async getter `(meta) => [...]` receiving `CliMeta` (`name`, `version`, `description`).
+- **Lazy loading**: Dynamically `import()` heavy modules inside `async run(ctx)` so they load only when that command runs:
 
 ```ts
 import { command } from "clerc";
@@ -251,7 +250,7 @@ const analyze = command("analyze <entry>", {
 
 ## Deprecating Commands
 
-Mark legacy commands with `deprecated: true` or a migration message. Clerc tags them in `--help` and logs a warning to `stderr` when invoked (silenced automatically under `-q`):
+Set `deprecated: true` or a migration message. Clerc tags the command in `--help` and logs a warning to `stderr` when invoked (suppressed under `-q`):
 
 ```ts
 import { command } from "clerc";

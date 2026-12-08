@@ -4,7 +4,7 @@ title: "@clerc/docgen"
 
 # @clerc/docgen
 
-直接从你的 Clerc CLI 定义生成兼容 `groff` / `mandoc` 的 Unix `man(7)` 手册页和 Markdown 参考文档。
+从你的 Clerc CLI 定义生成 Unix `man(7)` 手册页和 Markdown 参考文档。
 
 ## 安装
 
@@ -22,7 +22,7 @@ npm install -D @clerc/docgen
 
 ## 用法
 
-在构建或发版脚本中直接传入你的 CLI：
+在构建或发版脚本中传入你的 CLI：
 
 ```ts
 import {
@@ -49,16 +49,16 @@ const app = cli({
   ],
 });
 
-// 生成 man(7) 文件：dist/man/acme.1、dist/man/acme-deploy.1
+// Write man(7) files: dist/man/acme.1, dist/man/acme-deploy.1
 await generateManPages(app, "./dist/man", {
   authors: ["Acme Team"],
   homepage: "https://acme.example.com",
 });
 
-// 生成互相链接的 Markdown 页面：docs/cli/index.md、docs/cli/deploy.md
+// Write linked Markdown pages: docs/cli/index.md, docs/cli/deploy.md
 await generateMarkdownDocs(app, "./docs/cli", { frontmatter: true });
 
-// 或直接在内存中渲染字符串
+// Or render strings in memory
 const deployMan = await renderManPage(app, ["deploy"]);
 const fullReadme = await renderSingleMarkdown(app, { headingLevel: 2 });
 ```
@@ -67,7 +67,7 @@ const fullReadme = await renderSingleMarkdown(app, { headingLevel: 2 });
 
 | 导出函数                                         | 返回值                        | 说明                                                             |
 | ------------------------------------------------ | ----------------------------- | ---------------------------------------------------------------- |
-| `renderManPage(source, commandPath?, options?)`  | `Promise<string>`             | 渲染单个命令的 `man(7)` roff 文本。                              |
+| `renderManPage(source, commandPath?, options?)`  | `Promise<string>`             | 渲染单个命令的 `man(7)` 手册页。                                 |
 | `buildManPages(source, options?)`                | `Promise<GeneratedDocFile[]>` | 在内存中构建全部手册页（`<name>.1`、`<name>-<subcommand>.1`）。  |
 | `generateManPages(source, outDir, options?)`     | `Promise<string[]>`           | 将全部手册页写入 `outDir` 并返回文件路径列表。                   |
 | `renderMarkdown(source, commandPath?, options?)` | `Promise<string>`             | 渲染单个命令的 Markdown 参考页。                                 |

@@ -4,24 +4,22 @@ title: Terminal UI
 
 # Terminal UI
 
-Clerc's terminal UI kit (`@clerc/ui`, styled by `@clerc/theme`) provides aligned logging, callout boxes, spinners, and interactive prompts sharing a single 5-character right-aligned label column and `│` detail rail.
+Clerc includes terminal logging, callout boxes, spinners, and interactive prompts. Every command gets a logger on `ctx.log` (or call `createLogger()` standalone); prompts live under `clerc/prompts` (`@clerc/ui/prompts` standalone).
 
-Every command receives a configured logger on `ctx.log` (or call `createLogger()` standalone), and interactive prompts live under `clerc/prompts` (`@clerc/ui/prompts`).
+| Primitive                                                              | Entry point     | Purpose                                                                               |
+| ---------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------- |
+| `step`, `info`, `success`, `warn`, `error`, `debug`                    | `ctx.log`       | Log lines with multiline details, object formatting, and `Error` cause chains         |
+| `entry.line(...values)`                                                | `LogEntry`      | Append follow-up detail lines under an existing log entry                             |
+| `log.child(scope)`                                                     | `ctx.log`       | Prefix output with `scope ›`, sharing the parent log level                            |
+| `log.box.*`                                                            | `ctx.log`       | Framed callout panels (`step`, `info`, `success`, `warn`, `error`, `debug`)           |
+| `log.task(title, fn, options)`                                         | `ctx.log`       | Async task spinner with automatic completion and cleanup                              |
+| `log.spinner(options)`                                                 | `ctx.log`       | Manual spinner control (`.start()`, `.message()`, `.stop()`, `.cancel()`, `.error()`) |
+| `log.raw(text)`                                                        | `ctx.log`       | Plain `stdout` output for JSON or piped data                                          |
+| `text`, `password`, `confirm`, `select`, `multiselect`, `autocomplete` | `clerc/prompts` | Interactive terminal prompts with validation and `isCancel()`                         |
 
-| Primitive                                                              | Entry point     | Purpose                                                                                 |
-| ---------------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------- |
-| `step`, `info`, `success`, `warn`, `error`, `debug`                    | `ctx.log`       | Aligned log lines with `│` detail rails, object inspect, error chains                   |
-| `entry.line(...values)`                                                | `LogEntry`      | Append follow-up detail lines under an existing log entry                               |
-| `log.child(scope)`                                                     | `ctx.log`       | Prefix output with `scope ›` sharing the parent level                                   |
-| `log.box.*`                                                            | `ctx.log`       | Rounded callout panels (`step`, `info`, `success`, `warn`, `error`, `debug`)            |
-| `log.task(title, fn, options)`                                         | `ctx.log`       | Animated TTY task spinner with automatic `done` / failure handling                      |
-| `log.spinner(options)`                                                 | `ctx.log`       | Manual spinner lifecycle (`.start()`, `.message()`, `.stop()`, `.cancel()`, `.error()`) |
-| `log.raw(text)`                                                        | `ctx.log`       | Unformatted `stdout` output (for JSON or piped data)                                    |
-| `text`, `password`, `confirm`, `select`, `multiselect`, `autocomplete` | `clerc/prompts` | Interactive TTY prompts with inline validation and `isCancel()`                         |
+## Logging
 
-## Log Lines and Formatting
-
-The six log methods route `step`, `info`, `success`, and `debug` to `stdout`, and `warn` and `error` to `stderr`. Extra arguments render on a `│` rail: strings split by newline, objects format with `node:util` `inspect`, and `Error` instances print stack frames plus recursive `Caused by:` chains.
+`step`, `info`, `success`, and `debug` write to `stdout`; `warn` and `error` write to `stderr`. Extra arguments appear as indented detail lines below the message, formatting multiline strings, objects, and `Error` cause chains.
 
 ```ts
 import { createLogger } from "clerc";
@@ -40,11 +38,11 @@ log.error(
 
 <CliPlayground demo="ui/alignedOutput" />
 
-### Streaming Sub-lines and Scopes
+### Sub-lines and Scopes
 
-Every log call returns a `LogEntry` with a chainable `.line(...values)` method. Appended lines inherit the parent's stream, `│` rail, and log level (if the parent entry was filtered out, `.line()` is a no-op).
+Every log call returns a `LogEntry` with a chainable `.line(...values)` method to append detail lines under that entry, inheriting its stream and level.
 
-`log.child(scope)` returns a scoped logger that prefixes messages with `scope ›` (nested calls join with `:`, e.g. `db:migrate ›`) while sharing the parent's mutable `level`.
+`log.child(scope)` returns a scoped logger that prefixes messages with `scope ›` (nested scopes join with `:`, such as `db:migrate ›`) and shares the parent's `level`.
 
 ```ts
 import type { CommandContext } from "clerc";
@@ -59,7 +57,7 @@ entry.line("0002_indexes.sql (8ms)");
 
 ## Callout Boxes (`log.box.*`)
 
-`ctx.log.box` exposes the same six levels (`step`, `info`, `success`, `warn`, `error`, `debug`) as rounded panels aligned to the label column. Pass a headline plus one or more detail lines to place the headline in the top border, or pass a single message for a border-only panel. Lines wrap to the terminal width and fall back to ASCII (`+---+`) when Unicode is unavailable.
+`ctx.log.box` provides framed panels for all six levels (`step`, `info`, `success`, `warn`, `error`, `debug`). Pass a title and detail lines to place the title in the top border, or pass a single message for a body-only box. Long lines wrap to the terminal width.
 
 ```ts
 import type { CommandContext } from "clerc";
@@ -79,7 +77,7 @@ ctx.log.box.warn(
 
 ### Task Spinner (`log.task`)
 
-`ctx.log.task(title, fn, options)` starts a TTY spinner, lets `fn` update the status line via `s.message(...)`, and resolves with a `done` line (using a returned non-empty string if provided, otherwise `title`). On thrown errors it clears the spinner and rethrows so Clerc prints the error once; pass `{ errorMessage }` if you also want a task-level `error` line. Non-TTY streams fall back to static `step` and `done` lines.
+`ctx.log.task(title, fn, options)` runs an async task with a spinner. Call `s.message(...)` inside `fn` to update the status, and return a non-empty string to customize the completion message (defaults to `title`). If `fn` throws, the spinner clears and the error propagates; pass `{ errorMessage }` to also print a task error line. On non-TTY streams it prints plain `step` and `done` lines.
 
 ```ts
 import { cli, command } from "clerc";
@@ -105,16 +103,16 @@ const app = cli({ name: "acme", version: "2.0.0", commands: [upload] });
 
 ### Manual Spinner (`log.spinner`)
 
-Use `ctx.log.spinner(options)` when you need direct lifecycle control over `.start()`, `.message()`, `.stop()`, `.cancel()`, `.error()`, `.clear()`, and `.isCancelled`.
+Use `ctx.log.spinner(options)` for direct control via `.start()`, `.message()`, `.stop()`, `.cancel()`, `.error()`, `.clear()`, and `.isCancelled`.
 
 | Option          | Type                | Default       | Description                                         |
 | --------------- | ------------------- | ------------- | --------------------------------------------------- |
-| `indicator`     | `"dots" \| "timer"` | `"dots"`      | Append an elapsed `[Ns]` timer when `"timer"`.      |
-| `frames`        | `string[]`          | `◒◐◓◑`        | Custom animation frames (ASCII `-\|/` fallback).    |
+| `indicator`     | `"dots" \| "timer"` | `"dots"`      | Show an elapsed `[Ns]` timer when `"timer"`.        |
+| `frames`        | `string[]`          | `◒◐◓◑`        | Custom animation frames.                            |
 | `delay`         | `number`            | `80`          | Milliseconds between frames.                        |
 | `cancelMessage` | `string`            | `"Cancelled"` | Message printed when aborted or `.cancel()` called. |
 | `errorMessage`  | `string`            | `"Failed"`    | Default message for `.error()` or failed `task()`.  |
-| `signal`        | `AbortSignal`       | —             | Automatically cancels the spinner when aborted.     |
+| `signal`        | `AbortSignal`       | —             | Cancels the spinner when aborted.                   |
 
 ```ts
 import type { CommandContext } from "clerc";
@@ -131,9 +129,7 @@ s.stop("Connected");
 
 ## Interactive Prompts (`clerc/prompts`)
 
-`clerc/prompts` (standalone: `@clerc/ui/prompts`, built on `@clack/core`) renders an inverted `ask` label and faint `│` rail while active, then collapses to a single `done <message> › <answer>` line on submit or `warn <message> › cancelled` on cancel. Validation failures turn the label and rail red inline without exiting.
-
-Every prompt resolves to its typed value or `CANCEL_SYMBOL`. Check `isCancel(value)` before using the result.
+Import prompts from `clerc/prompts` (or `@clerc/ui/prompts` standalone). Every prompt resolves to the user's answer or `CANCEL_SYMBOL`—check `isCancel(value)` before using the result. When validation fails, the prompt displays the error inline and lets the user re-enter.
 
 | Function       | Returns                         | Key options                                                                  |
 | -------------- | ------------------------------- | ---------------------------------------------------------------------------- |
@@ -145,7 +141,7 @@ Every prompt resolves to its typed value or `CANCEL_SYMBOL`. Check `isCancel(val
 | `autocomplete` | `Value \| symbol`               | `options`, `placeholder`, `maxItems`, `validate`                             |
 | `isCancel`     | `value is typeof CANCEL_SYMBOL` | Type guard for cancelled prompt results                                      |
 
-All prompts also accept `PromptCommonOptions`: `input`, `output`, `signal`, `accessible`, `theme`, `color`, and `unicode`.
+All prompts accept `PromptCommonOptions`: `input`, `output`, `signal`, `accessible`, `theme`, `color`, and `unicode`.
 
 ```ts
 import * as prompts from "clerc/prompts";
@@ -192,13 +188,13 @@ const token = await prompts.password({ message: "Registry token" });
 const ok = await prompts.confirm({ message: "Proceed?", initialValue: true });
 ```
 
-Switch between `deploy` (`select`, `multiselect`, `confirm`, `task`) and `init` (`text` with inline validation, `autocomplete`, `password`):
+Switch between `deploy` (`select`, `multiselect`, `confirm`, `task`) and `init` (`text` with validation, `autocomplete`, `password`):
 
 <CliPlayground demo="ui/interactivePrompts" />
 
-### Non-TTY Safety and Piped Input
+### Non-TTY and Piped Input
 
-All prompt functions check `process.stdin.isTTY` and `process.stdout.isTTY` when custom streams are not provided, throwing immediately in CI or piped scripts instead of hanging. Pair `--yes` flags or `ctx.terminal.isInputTTY` + `ctx.terminal.readStdin()` when a command needs to work in both interactive shells and pipes:
+Prompts require a TTY and throw in non-interactive environments such as CI or piped commands. When a command should also accept piped input, branch on `ctx.terminal.isInputTTY` and read from `ctx.terminal.readStdin()`:
 
 ```ts
 import { command } from "clerc";
@@ -219,14 +215,14 @@ const setSecret = command("set-secret <name>", {
 ```
 
 > [!TIP]
-> To prompt automatically whenever required arguments or flags are omitted, see [`@clerc/plugin-prompts`](/official-plugins/plugin-prompts).
+> To prompt automatically whenever required arguments or flags are omitted, see [`@clerc/plugin-prompts`](/packages/plugin-prompts).
 
 ## Levels, Raw Output, and Themes
 
-By default `cli()` registers `-q, --quiet` (`"error"`) and `-v, --verbose` (`"debug"`), yielding if your command defines its own `-q` or `-v`, or disabled with `verbosity: false`.
+`cli()` registers `-q, --quiet` (`"error"`) and `-v, --verbose` (`"debug"`) by default; disable with `verbosity: false`.
 
 - Change `ctx.log.level` (`"silent" | "error" | "warn" | "info" | "debug"`) at runtime.
-- Write machine-readable data (such as JSON) to `stdout` without labels using `ctx.log.raw()`.
-- Override semantic colors with `cli({ theme: { brand: ["bold", "cyan"] } })` (powered by `@clerc/theme`).
+- Use `ctx.log.raw()` to write unformatted data (such as JSON) to `stdout`.
+- Override colors with `cli({ theme: { brand: ["bold", "cyan"] } })`.
 
 <CliPlayground demo="ui/logLevels" />

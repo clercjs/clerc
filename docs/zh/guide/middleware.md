@@ -4,11 +4,15 @@ title: 中间件
 
 # 中间件
 
-Clerc 使用洋葱中间件包裹命令执行，同时支持在中间件内打包共享选项、校验规则、错误处理器以及强类型 `ctx.state`。中间件只在匹配到可执行命令且参数校验通过后运行，`--help` 和 `--version` 会直接短路返回，不会触发数据库连接或鉴权逻辑。
+中间件包裹命令执行，可同时组合共享选项、校验规则、错误处理器与强类型 `ctx.state`。
 
-## 简写洋葱函数
+::: info 执行时机
+中间件在命令匹配且参数校验通过后运行，内置的 `--help` 和 `--version` 会跳过中间件。
+:::
 
-直接向 `middleware()` 传入 `(ctx, next) => ...` 函数。配合 `try / finally` 包裹 `await next()`，即使下游命令抛错也能确保资源释放或耗时统计执行：
+## 函数形式
+
+直接向 `middleware()` 传入 `(ctx, next) => ...`。用 `try / finally` 包裹 `await next()` 以执行收尾逻辑：
 
 ```ts
 import { cli, middleware } from "clerc";
@@ -30,11 +34,9 @@ const app = cli({
 });
 ```
 
-## 通过 `setup` 与 `run` 注入强类型 `ctx.state`
+## 通过 `setup` 与 `run` 注入 `ctx.state`
 
-所有中间件注入的数据统一存放在 `ctx.state` 中，避免与 Clerc 内置的 `ctx.args`、`ctx.flags`、`ctx.log`、`ctx.terminal` 等字段冲突。
-
-使用对象形式 `middleware({ use, flags, resolve, check, onError, setup, run })` 时，`setup(ctx)` 直接返回要合并进 `ctx.state` 的对象；无论是同一个中间件自身的 `run(ctx, next)`（方便在 `finally` 中关闭连接），还是所有下游中间件和命令，都会自动获得推导出的 `ctx.state` 类型：
+中间件注入的数据统一放在 `ctx.state` 上。使用对象形式 `middleware({ use, flags, resolve, check, onError, setup, run })` 时，`setup(ctx)` 返回要合并到 `ctx.state` 的对象；同一个中间件自身的 `run(ctx, next)` 以及下游中间件和命令都会自动获得推导出的 `ctx.state` 类型：
 
 ```ts
 import { cli, command, middleware } from "clerc";
@@ -81,17 +83,15 @@ const app = cli({
 
 <CliPlayground demo="middleware/onionState" />
 
-## 执行顺序与引用去重
+## 执行顺序与去重
 
-中间件按**拓扑依赖 + 词法数组顺序**执行：
-
-1. 若中间件 `B` 声明了 `use: [A]`，`A` 会先于 `B` 展开。
-2. 中间件按对象引用（`Set`）自动去重：即便同时在 `command("users", { use: [withDb] })`（用于静态类型推导）和外层 `use(withDb, [users])` 或 `cli({ use: [withDb] })` 中传入同一个 `withDb`，运行期也**只会执行一次**。
-3. `use: [first, second]` 中排在前面的位于最外层——将 `updateNotifier()` 放在 `cli({ use: [updateNotifier(), ...] })` 首位，就能最先发起检查，并在内层中间件清理完毕后再打印升级提示。
+1. **依赖优先**：若中间件 `B` 声明了 `use: [A]`，`A` 先于 `B` 执行。
+2. **同实例只执行一次**：同时在 `command("users", { use: [withDb] })`（用于静态类型推导）和外层 `use(withDb, [users])` 或 `cli({ use: [withDb] })` 中引用同一个 `withDb`，运行期只执行一次。
+3. **外层包裹内层**：在 `use: [first, second]` 中，`first` 先进入，并在 `second` 的 `finally` 结束后收尾。可将 `updateNotifier()` 等外层中间件放在 `cli({ use: [updateNotifier(), ...] })` 首位。
 
 ## 模块类型扩充（`CustomState`）
 
-编写需要读取全局约定状态的工具函数时，可通过扩充 `"clerc"` 的 `CustomState` 接口声明字段类型：
+编写需要读取全局约定状态的工具函数时，可扩充 `"clerc"` 的 `CustomState` 接口：
 
 ```ts
 declare module "clerc" {
@@ -101,6 +101,57 @@ declare module "clerc" {
 }
 ```
 
-## 校验前的值回填钩子（`resolve`）
+## 校验前的值回填（`resolve`）
 
-在 `middleware({ resolve(ctx) })` 中可以从外部来源（如配置文件或交互式提示）回填尚未提供的参数与选项。该钩子运行在 **CLI/环境变量解析之后、默认值填充与必填/约束校验之前**，严格保证 `CLI > env > resolve 插件（按注册顺序）> default` 的优先级，并提供 `ctx.validateFlag` / `ctx.validateArg` 便于插件在回填前按命令 Schema 即时校验候选值。
+在 `middleware({ resolve(ctx) })` 中可以从外部来源（如配置文件或交互式提问）补齐未提供的参数和选项。该钩子在 CLI 和环境变量解析之后、默认值和校验之前运行，优先级为 `CLI > env > resolve 钩子（按注册顺序）> default`，并可通过 `ctx.validateFlag` 与 `ctx.validateArg` 按命令 Schema 校验候选值：
+
+```ts
+import { readFile } from "node:fs/promises";
+
+import { ClercError, cli, command, middleware } from "clerc";
+
+const withConfigFile = middleware({
+  flags: {
+    config: { type: String, default: "acme.json" },
+  },
+  async resolve(ctx) {
+    const file = ctx.flags.config ?? "acme.json";
+    const data = JSON.parse(await readFile(file, "utf8")) as Record<
+      string,
+      unknown
+    >;
+
+    const flags: Record<string, unknown> = {};
+    for (const desc of ctx.descriptors.flags) {
+      if (ctx.provided.flags.has(desc.name) || !(desc.name in data)) {
+        continue;
+      }
+      const check = await ctx.validateFlag(desc.name, data[desc.name]);
+      if (!check.ok) {
+        throw new ClercError(
+          `invalid '${desc.name}' in ${file}: ${check.message}`,
+        );
+      }
+      flags[desc.name] = check.value;
+    }
+
+    return { flags };
+  },
+});
+
+const serve = command("serve", {
+  flags: {
+    port: { type: Number, default: 3000 },
+  },
+  run(ctx) {
+    ctx.log.info(`Listening on ${ctx.flags.port}`);
+  },
+});
+
+const app = cli({
+  name: "acme",
+  version: "1.0.0",
+  use: [withConfigFile],
+  commands: [serve],
+});
+```

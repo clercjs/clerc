@@ -4,11 +4,11 @@ title: 测试
 
 # 测试
 
-Clerc 核心执行管线完全不依赖全局 `process.argv`、`process.env` 或 `process.exit()`，所有命令、中间件和错误诊断都可以在内存中直接做单元测试。
+通过 `app.run(argv, { terminal })` 和 `createMemoryTerminal()` 在内存中测试命令、中间件和错误诊断。
 
-## 使用 `createMemoryTerminal()` 编写测试
+## 使用 `createMemoryTerminal()`
 
-`createMemoryTerminal()` 会创建隔离的内存 `Terminal`，支持自定义 `env`、`cwd`、`stdin`、`isTTY`、`isInputTTY`、`color`、`unicode` 与 `columns`，并提供 `stdoutText()` / `stderrText()` / `clear()` 辅助方法：
+`createMemoryTerminal()` 创建隔离的内存 `Terminal`，支持自定义 `env`、`cwd`、`stdin`、`isTTY`、`isInputTTY`、`color`、`unicode` 与 `columns`，并提供 `stdoutText()`、`stderrText()` 和 `clear()` 辅助方法：
 
 ```ts
 import { Types, cli, command, createMemoryTerminal } from "clerc";
@@ -30,7 +30,7 @@ const app = cli({
   commands: [deploy],
 });
 
-test("读取模拟环境变量并校验枚举参数", async () => {
+test("deploys using env token and rejects invalid enum", async () => {
   const terminal = createMemoryTerminal({
     env: { ACME_TOKEN: "secret_123" },
   });
@@ -50,9 +50,9 @@ test("读取模拟环境变量并校验枚举参数", async () => {
 
 <CliPlayground demo="testing/memoryTerminal" />
 
-## 直接断言异常实例（`throwOnError`）
+## 直接断言错误实例（`throwOnError`）
 
-如果想在测试中用 `rejects.toThrow(...)` 直接断言具体的 `ClercError` 子类，传入 `throwOnError: true` 即可跳过默认的 `stderr` 渲染并向外抛出原始错误对象：
+传入 `throwOnError: true` 会直接抛出 `ClercError` 实例，便于用 `rejects.toThrow(...)` 断言错误子类：
 
 ```ts
 import { MissingRequiredFlagError, createMemoryTerminal } from "clerc";
@@ -70,9 +70,9 @@ await expect(
 ).rejects.toThrow(MissingRequiredFlagError);
 ```
 
-## 读取编译后的 `CliModel`
+## 检查 `CliModel`
 
-调用 `app.buildModel()` 可以拿到只读的 `CliModel`（`meta`、`tree`、`globalFlags`、`groups`），适合用于自动生成文档、自定义帮助页或静态检查命令配置：
+调用 `app.buildModel()` 获取 CLI 模型（`meta`、`tree`、`globalFlags`、`groups`），用于文档生成或元数据检查：
 
 ```ts
 import { buildHelpDocument, cli, command } from "clerc";
@@ -82,7 +82,7 @@ const app = cli({
   version: "2.0.0",
   commands: [
     command("build", {
-      description: "构建项目",
+      description: "Build project",
       run() {},
     }),
   ],

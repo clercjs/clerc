@@ -4,11 +4,11 @@ title: Constraints
 
 # Constraints and Checks
 
-Compose flag relationships directly inside `flags` using `oneOf`, `exclusive`, `together`, and `atLeastOne`, and validate value-level invariants with `check`. One definition drives **TypeScript discriminated-union narrowing**, runtime validation, `--help` badges, and shell completions.
+Declare flag relationships inside `flags` using `oneOf`, `exclusive`, `together`, and `atLeastOne`, and validate value-level rules with `check`. One definition drives **TypeScript discriminated-union narrowing**, runtime validation, `--help` badges, and shell completions.
 
 ## Flag Constraint Combinators
 
-Pass combinators directly to `flags` (or inside an array `[...]` alongside plain flag objects and `group()`):
+Pass combinators directly to `flags`, or mix them inside an array `[...]` with plain flag objects and `group()`:
 
 ```ts
 import { Types, command, exclusive, group, oneOf, together } from "clerc";
@@ -30,11 +30,11 @@ const serve = command("serve <env>", {
     ),
   ],
   run(ctx) {
-    // oneOf narrows tokenFile to `string` when token is undefined!
+    // oneOf narrows tokenFile to `string` when token is undefined
     const auth = ctx.flags.token ?? ctx.flags.tokenFile;
     //    ^?
 
-    // together narrows tlsKey to `string` once tlsCert is checked!
+    // together narrows tlsKey to `string` once tlsCert is checked
     if (ctx.flags.tlsCert) {
       ctx.flags.tlsKey;
       //        ^?
@@ -50,13 +50,13 @@ const serve = command("serve <env>", {
 | `together(flags)`                  | All flags in `flags` must be provided, or none at all. | Union of all-present and all-undefined (`false` for bools). |
 | `atLeastOne(flags)`                | At least one flag in `flags` must be provided.         | Standard inferred flag types.                               |
 
-Every combinator also accepts an optional trailing `{ message, hints }` options object to customize its error diagnostic.
+Every combinator accepts an optional trailing `{ message, hints }` object to customize its error diagnostic.
 
 <CliPlayground demo="constraints/flagConstraints" />
 
 ## Cross-Field Checks (`check`)
 
-For value-dependent invariants or rules spanning both `args` and `flags`, pass `check` (a function or array of functions) on `command()`, `middleware()`, or `cli()`. Each check receives `{ args, flags, provided, terminal }` and returns a failure message string, a structured `{ message, detail?, hints? }` object, or `undefined`:
+For value-dependent rules or rules spanning both `args` and `flags`, pass `check` (a function or array of functions) on `command()`, `middleware()`, or `cli()`. Each check receives `{ args, flags, provided, terminal }` and returns an error string, `{ message, detail?, hints? }`, or `undefined`:
 
 ```ts
 import { cli, command, exclusive } from "clerc";
@@ -97,12 +97,15 @@ const app = cli({
 
 <CliPlayground demo="constraints/customChecks" />
 
-## Execution Lifecycle and Integrations
+## Execution Order and Integrations
 
-Constraints and `check` validators run **after** flag/argument parsing, environment fallbacks, required checks, and schema conversion, and **before** middlewares and `run()`:
+Constraints and `check` run **after** argument/flag parsing, `env` fallbacks, required checks, and schema validation, and **before** middlewares and `run()`.
 
-- **Built-in `--help` and `--version`** short-circuit before constraint evaluation, so help and version output are never blocked by `oneOf` or `atLeastOne`.
-- **Diagnostics**: violations throw `ConstraintError` (`code: "ERR_CONSTRAINT"`, exit code `2`) with automatic `env` hints and the command's `usage` line.
-- **`--help`**: constraints render inline on options (`[conflicts: --yaml]`, `[with: --tls-cert]`, `[one of: ...]`) or on wrapped group headings (`TLS OPTIONS  [together]`).
-- **`@clerc/plugin-completions`**: `exclusive` and `oneOf` hide conflicting flags once a partner is already present on the command line.
-- **`@clerc/plugin-mcp`**: tool calls execute through the full CLI parser, returning `ConstraintError` diagnostics to the MCP client as tool errors.
+::: info `--help` and `--version`
+`--help` and `--version` are handled before constraint checks.
+:::
+
+- **Errors**: Violations throw `ConstraintError` (`code: "ERR_CONSTRAINT"`, exit code `2`) with `env` hints and the command's `usage` line.
+- **`--help`**: Constraints render inline (`[conflicts: --yaml]`, `[with: --tls-cert]`, `[one of: ...]`) or on group headings (`TLS OPTIONS  [together]`).
+- **`@clerc/plugin-completions`**: `exclusive` and `oneOf` hide conflicting flags once a partner is present.
+- **`@clerc/plugin-mcp`**: Tool calls run the same checks and return `ConstraintError` as tool errors.

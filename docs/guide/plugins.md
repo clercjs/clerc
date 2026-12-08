@@ -4,7 +4,7 @@ title: Plugins
 
 # Plugins
 
-Clerc does not have a separate `Plugin` class. Reusable capabilities—both within your own codebase and published as npm packages—are plain functions returning **`Middleware`**, **`Command`**, or **`Command[]`**:
+Reusable capabilities in Clerc are plain functions that return a **`Middleware`**, a **`Command`**, or **`Command[]`**:
 
 | Pattern            | Returns                | Examples                                          | Mounted via                               |
 | ------------------ | ---------------------- | ------------------------------------------------- | ----------------------------------------- |
@@ -13,7 +13,7 @@ Clerc does not have a separate `Plugin` class. Reusable capabilities—both with
 
 ## Scoped Reusable Middlewares
 
-Write a factory function returning `middleware({ ... })` (omit an explicit return type annotation so TypeScript preserves the inferred flag and `ctx.state` types). Attach it globally on `cli({ use })` or scope it lexically to specific commands with `use(mw, commands)`:
+Return `middleware({ ... })` from a factory function and let TypeScript infer the return type so flag and `ctx.state` types carry through. Mount it globally on `cli({ use })` or scope it to specific commands with `use(mw, commands)`:
 
 ```ts
 import { cli, command, group, middleware, use } from "clerc";
@@ -62,18 +62,18 @@ const app = cli({
 });
 ```
 
-Because `auth` is passed via `use(auth, [whoami])` rather than root `cli`, `ping` stays completely untouched—it neither accepts nor displays `--token`. Meanwhile, referencing the same `auth` instance in both `whoami`'s `use: [auth]` and `use(auth, [whoami])` is automatically deduplicated.
+`use(auth, [whoami])` scopes `--token` and `ctx.state.user` to `whoami` only; `ping` is unaffected. Passing the same `auth` instance to both `whoami`'s `use: [auth]` and `use(auth, [whoami])` runs it once.
 
 <CliPlayground demo="plugins/authPluginDemo" />
 
 ## Typed `meta` Augmentation
 
-Commands, flags, and arguments each accept an open `meta` object for declarative per-command metadata read by middlewares or tools (such as `meta.mcp` in `@clerc/plugin-mcp`).
+Commands, flags, and arguments accept an open `meta` object for per-item metadata read by middlewares or tools (such as `meta.mcp` in `@clerc/plugin-mcp`).
 
-Augment `CommandCustomMeta`, `FlagCustomMeta`, or `ArgCustomMeta` so callers get autocomplete and type checking inside `meta`:
+Augment `CommandCustomMeta`, `FlagCustomMeta`, or `ArgCustomMeta` to get type checking and autocomplete inside `meta`:
 
 ```ts
-import { ClercError, cli, command, middleware } from "clerc";
+import { cli, command, middleware } from "clerc";
 
 declare module "clerc" {
   interface CommandCustomMeta {

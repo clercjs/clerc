@@ -4,11 +4,11 @@ title: Help
 
 # Help
 
-Clerc formats `--help` with uppercase section headings, aligned columns, and metadata tags (`[default: ...]`, `[env: ...]`) that stay intact when lines wrap.
+Clerc generates `--help` output from your commands, arguments, flags, defaults, and constraints.
 
 ## Grouping Commands and Options
 
-Use the overloaded `group(title, target)` combinator to group either commands inside `commands: [...]` or flags inside `flags: [...]`:
+Use `group(title, target)` to group commands inside `commands: [...]` or flags inside `flags: [...]`:
 
 ```ts
 import { cli, command, group } from "clerc";
@@ -45,15 +45,15 @@ const app = cli({
 
 ## Customizing Sections and Renderers
 
-Pass `help: false` to disable built-in `--help` and the `help` subcommand completely, or pass a `HelpOptions` object:
+Set `help: false` to disable `--help` and the `help` subcommand, or pass a `HelpOptions` object:
 
 | Option     | Type                                                 | Description                                                                                                                                   |
 | ---------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`  | `boolean`                                            | Set `false` to keep `-h, --help` while disabling the built-in `help` subcommand.                                                              |
+| `command`  | `boolean`                                            | Set `false` to keep `-h, --help` and disable the `help` subcommand.                                                                           |
 | `header`   | `MetaAsyncGetter<string \| void>`                    | Static string or sync/async `(meta) => string` prepended above help output.                                                                   |
 | `footer`   | `MetaAsyncGetter<string \| void>`                    | Static string or sync/async `(meta) => string` appended below help output.                                                                    |
 | `sections` | `Partial<HelpSectionRenderers>`                      | Override or hide any of the 8 default sections (`header`, `usage`, `arguments`, `commands`, `options`, `globalOptions`, `examples`, `notes`). |
-| `render`   | `(model, commandPath?) => string \| Promise<string>` | Replace the entire help renderer while still keeping `--help` routing.                                                                        |
+| `render`   | `(model, commandPath?) => string \| Promise<string>` | Replace the entire help renderer.                                                                                                             |
 
 ```ts
 import { cli, defaultHelpSections } from "clerc";
@@ -72,13 +72,13 @@ const app = cli({
 });
 ```
 
-Inside any command handler, call `await ctx.help.print()` (or `await ctx.help.render()`) for root help, or pass a command path such as `await ctx.help.print(["db", "migrate"])`. For programmatic help generation outside a run, use `buildHelpDocument(model, node?)`, `renderHelpDocument(doc, options)`, or `renderHelp(model, options)`.
+Inside a command handler, call `await ctx.help.print()` or `await ctx.help.render()`, optionally passing a command path such as `await ctx.help.print(["db", "migrate"])`. Outside a run, use `buildHelpDocument(model, node?)`, `renderHelpDocument(doc, options)`, or `renderHelp(model, options)`.
 
 <CliPlayground demo="help/customHelp" />
 
 ## Theme Customization (`@clerc/theme`)
 
-Help, diagnostics, and `ctx.log` share a zero-dependency theme built on Node's `node:util` `styleText`. Override any token via `cli({ theme: { ... } })` (or per-invocation via `app.run(argv, { theme })`):
+Help output, diagnostics, and `ctx.log` share one color theme. Override any token via `cli({ theme: { ... } })` or per run via `app.run(argv, { theme })`:
 
 | Token          | Default style           | Used for                                    |
 | -------------- | ----------------------- | ------------------------------------------- |

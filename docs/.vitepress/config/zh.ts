@@ -4,9 +4,9 @@ import type { DefaultTheme, LocaleSpecificConfig } from "vitepress";
 
 import { getNavigation } from "../utils/navigation.ts";
 
-const pluginNavigation = await getNavigation(
-  join(import.meta.dirname, "..", "..", "zh", "official-plugins"),
-  "/zh/official-plugins",
+const packageNavigation = await getNavigation(
+  join(import.meta.dirname, "..", "..", "zh", "packages"),
+  "/zh/packages",
 );
 
 const sidebar: DefaultTheme.Config["sidebar"] = [
@@ -37,8 +37,8 @@ const sidebar: DefaultTheme.Config["sidebar"] = [
     items: [{ text: "测试", link: "/zh/guide/testing" }],
   },
   {
-    text: "官方插件",
-    items: pluginNavigation,
+    text: "官方包",
+    items: packageNavigation,
   },
 ];
 
@@ -50,7 +50,7 @@ export const zhConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
     siteTitle: "Clerc 文档",
     nav: [
       { text: "指南", link: "/zh/guide/getting-started" },
-      { text: "官方插件", items: pluginNavigation },
+      { text: "官方包", items: packageNavigation },
       { text: "成员", link: "/zh/members" },
     ],
     sidebar,

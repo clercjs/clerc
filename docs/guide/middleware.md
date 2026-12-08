@@ -4,11 +4,15 @@ title: Middleware
 
 # Middleware
 
-Middlewares wrap command execution in an onion pipeline and can bundle shared flags, checks, error handlers, and typed `ctx.state`. Middleware only runs after a command matches and passes validation; built-in `--help` and `--version` requests return immediately without opening connections or running auth checks.
+Middlewares wrap command execution and can bundle shared flags, checks, error handlers, and typed `ctx.state`.
 
-## Shorthand Onion Middleware
+::: info When middlewares run
+Middlewares run after a command matches and its inputs validate. Built-in `--help` and `--version` skip middlewares.
+:::
 
-Pass an async function `(ctx, next) => ...` to `middleware()`. Wrap `await next()` in `try / finally` to guarantee cleanup even if downstream handlers throw:
+## Function Middleware
+
+Pass an async function `(ctx, next) => ...` to `middleware()`. Wrap `await next()` in `try / finally` for cleanup:
 
 ```ts
 import { cli, middleware } from "clerc";
@@ -30,11 +34,9 @@ const app = cli({
 });
 ```
 
-## Injecting Typed `ctx.state` (`setup` + `run`)
+## Typed `ctx.state` (`setup` + `run`)
 
-All middleware-injected data lives in `ctx.state`, keeping Clerc's built-in context properties (`ctx.args`, `ctx.flags`, `ctx.log`, `ctx.terminal`, `ctx.help`, `ctx.model`) isolated from naming collisions.
-
-Use the object form of `middleware({ use, flags, resolve, check, onError, setup, run })` to declare flags and return derived state directly from `setup(ctx)`. Both the middleware's own `run(ctx, next)` (for `try / finally` resource cleanup) and all downstream middlewares and commands receive the inferred `ctx.state` type automatically:
+Middleware state lives on `ctx.state`. Use the object form `middleware({ use, flags, resolve, check, onError, setup, run })` to declare flags and return derived state from `setup(ctx)`. Both the middleware's own `run(ctx, next)` and downstream middlewares and commands receive the inferred `ctx.state` type:
 
 ```ts
 import { cli, command, middleware } from "clerc";
@@ -83,15 +85,13 @@ const app = cli({
 
 ## Execution Order and Deduplication
 
-Middlewares execute in **topological + lexical order**:
-
-1. If middleware `B` declares `use: [A]`, `A` is expanded before `B`.
-2. Middlewares are deduplicated by object reference (`Set`), so referencing `withDb` on both `command("users", { use: [withDb] })` (for static typing) and `use(withDb, [users])` or `cli({ use: [withDb] })` runs `withDb` **exactly once**.
-3. Outer middlewares in `use: [first, second]` wrap inner ones—place infrastructure middlewares like `updateNotifier()` first in `cli({ use: [updateNotifier(), ...] })` so they start earliest and finish after inner `finally` blocks.
+1. **Dependencies run first**: if middleware `B` declares `use: [A]`, `A` runs before `B`.
+2. **Each instance runs once**: referencing `withDb` on both `command("users", { use: [withDb] })` (for static typing) and an outer `use(withDb, [users])` or `cli({ use: [withDb] })` runs `withDb` once.
+3. **Outer wraps inner**: in `use: [first, second]`, `first` starts earlier and finishes after `second`'s `finally` block. Put outer middleware such as `updateNotifier()` first in `cli({ use: [updateNotifier(), ...] })`.
 
 ## Module Augmentation (`CustomState`)
 
-When authoring standalone helpers that expect ambient state across the application, augment `CustomState` on `"clerc"`:
+When authoring standalone helpers that read ambient state across the CLI, augment `CustomState` on `"clerc"`:
 
 ```ts
 declare module "clerc" {
@@ -103,4 +103,55 @@ declare module "clerc" {
 
 ## Pre-Validation Input Resolution (`resolve`)
 
-Use `resolve(ctx)` on a middleware to backfill unprovided arguments or flags from external sources (such as config files or interactive prompts) **after** CLI/env parsing and **before** defaults, required checks, constraints, and `check()` run. Precedence is strictly enforced as `CLI > env > resolve hooks (in order) > default`, and `ctx.validateFlag` / `ctx.validateArg` let plugins validate candidate values against the command schema on the spot.
+Use `resolve(ctx)` to fill missing arguments or flags from external sources (such as config files or interactive prompts) after CLI and `env` parsing and before defaults, required checks, and `check()` run. Resolution precedence is `CLI > env > resolve hooks (in order) > default`, and `ctx.validateFlag` / `ctx.validateArg` validate candidate values against the command schema:
+
+```ts
+import { readFile } from "node:fs/promises";
+
+import { ClercError, cli, command, middleware } from "clerc";
+
+const withConfigFile = middleware({
+  flags: {
+    config: { type: String, default: "acme.json" },
+  },
+  async resolve(ctx) {
+    const file = ctx.flags.config ?? "acme.json";
+    const data = JSON.parse(await readFile(file, "utf8")) as Record<
+      string,
+      unknown
+    >;
+
+    const flags: Record<string, unknown> = {};
+    for (const desc of ctx.descriptors.flags) {
+      if (ctx.provided.flags.has(desc.name) || !(desc.name in data)) {
+        continue;
+      }
+      const check = await ctx.validateFlag(desc.name, data[desc.name]);
+      if (!check.ok) {
+        throw new ClercError(
+          `invalid '${desc.name}' in ${file}: ${check.message}`,
+        );
+      }
+      flags[desc.name] = check.value;
+    }
+
+    return { flags };
+  },
+});
+
+const serve = command("serve", {
+  flags: {
+    port: { type: Number, default: 3000 },
+  },
+  run(ctx) {
+    ctx.log.info(`Listening on ${ctx.flags.port}`);
+  },
+});
+
+const app = cli({
+  name: "acme",
+  version: "1.0.0",
+  use: [withConfigFile],
+  commands: [serve],
+});
+```

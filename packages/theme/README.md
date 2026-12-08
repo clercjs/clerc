@@ -1,6 +1,6 @@
 # @clerc/theme
 
-Zero-dependency semantic CLI theme and terminal capability detection built on `node:util` `styleText`.
+Terminal color theme and styling helpers for Node.js CLIs.
 
 ## Usage
 

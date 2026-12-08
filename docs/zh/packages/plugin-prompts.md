@@ -4,7 +4,11 @@ title: "@clerc/plugin-prompts"
 
 # @clerc/plugin-prompts
 
-交互式 TTY 下缺少必填位置参数或选项时自动触发提问补齐的中间件插件。字符串枚举自动映射为 `select`（数组/可变参数映射为 `multiselect`），非法输入直接调用你的 Clerc Schema 原地校验重输；在 CI 或非 TTY 管道下仍按常规缺参报错。
+在交互终端中缺少必填参数或选项时自动提示补齐的中间件。字符串枚举使用 `select`（数组和可变参数使用 `multiselect`），输入按你的 Clerc Schema 原地校验。
+
+::: info 非 TTY 与 CI 环境
+在 CI 或非 TTY 环境下会跳过自动提问，按常规报告缺参错误。
+:::
 
 ## 安装
 
@@ -22,7 +26,7 @@ npm install @clerc/plugin-prompts
 
 ## 用法
 
-在 `cli({ use: [...] })` 或通过 `use()` 挂载到指定命令子树：
+在 `cli({ use: [...] })` 中全局挂载，或通过 `use()` 挂载到指定命令子树：
 
 ```ts
 import { fallbackPrompts } from "@clerc/plugin-prompts";
@@ -32,19 +36,19 @@ const deploy = command("deploy <env>", {
   args: {
     env: {
       type: Types.Enum("staging", "prod"),
-      description: "目标环境",
+      description: "Target environment",
     },
   },
   flags: {
     port: {
       type: Types.Integer({ min: 1, max: 65_535 }),
       required: true,
-      description: "服务端口",
+      description: "Server port",
     },
     token: {
       type: String,
       required: true,
-      description: "API Token",
+      description: "API token",
       meta: { prompt: { password: true } },
     },
   },
@@ -63,7 +67,7 @@ const app = cli({
 await app.runMain();
 ```
 
-对比直接运行 `deploy`（依次提问并对 `--port` 进行原地整数校验）与显式传入全部参数：
+对比直接运行 `deploy`（依次提问并对 `--port` 进行原地校验）与显式传入全部参数：
 
 <CliPlayground demo="plugin-prompts/fallbackPrompts" />
 
@@ -84,7 +88,7 @@ await app.runMain();
 | ------------- | --------------------------------- | --------------------------------------------------- |
 | `message`     | `string`                          | 自定义提问标题（默认使用 `description` 或字段名）。 |
 | `placeholder` | `string`                          | `text` 输入框占位提示。                             |
-| `password`    | `boolean`                         | 改用密文 `password` 输入框。                        |
+| `password`    | `boolean`                         | 使用密文 `password` 输入框。                        |
 | `active`      | `string`                          | 布尔 `confirm` 提示的确认文案。                     |
 | `inactive`    | `string`                          | 布尔 `confirm` 提示的取消文案。                     |
 | `options`     | `readonly PromptOption<string>[]` | 显式指定选项列表（覆盖从枚举自动提取的候选）。      |

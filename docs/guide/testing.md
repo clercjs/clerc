@@ -4,11 +4,11 @@ title: Testing
 
 # Testing
 
-Clerc never hard-codes `process.argv`, `process.env`, `process.stdout`, or `process.exit()` inside its execution core. Every CLI can be exercised in memory in a few milliseconds.
+Test CLIs in memory with `app.run(argv, { terminal })` and `createMemoryTerminal()`.
 
-## Testing with `createMemoryTerminal()`
+## Using `createMemoryTerminal()`
 
-`createMemoryTerminal()` creates an isolated in-memory `Terminal` with configurable `env`, `cwd`, `isTTY`, `color`, `unicode`, and `columns`, plus helpers to read captured `stdoutText()` and `stderrText()`:
+`createMemoryTerminal()` creates an isolated in-memory `Terminal` with configurable `env`, `cwd`, `stdin`, `isTTY`, `isInputTTY`, `color`, `unicode`, and `columns`, plus `stdoutText()`, `stderrText()`, and `clear()` helpers:
 
 ```ts
 import { Types, cli, command, createMemoryTerminal } from "clerc";
@@ -52,7 +52,7 @@ test("deploys using env token and rejects invalid enum", async () => {
 
 ## Asserting Error Instances (`throwOnError`)
 
-When a test wants to assert the specific `ClercError` subclass rather than rendered `stderr` text, pass `throwOnError: true`:
+Pass `throwOnError: true` to reject with the `ClercError` instance directly:
 
 ```ts
 import { MissingRequiredFlagError, createMemoryTerminal } from "clerc";
@@ -70,9 +70,9 @@ await expect(
 ).rejects.toThrow(MissingRequiredFlagError);
 ```
 
-## Inspecting the Compiled `CliModel`
+## Inspecting `CliModel`
 
-Call `app.buildModel()` to obtain the immutable `CliModel` (`meta`, `tree`, `globalFlags`, `groups`). Useful for generating custom documentation, man pages, or inspecting registered commands and JSON Schemas programmatically:
+Call `app.buildModel()` to inspect the CLI model (`meta`, `tree`, `globalFlags`, `groups`) for custom doc generation or metadata checks:
 
 ```ts
 import { buildHelpDocument, cli, command } from "clerc";

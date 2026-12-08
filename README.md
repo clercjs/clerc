@@ -18,8 +18,8 @@
 - Infers `ctx.args` and `ctx.flags` from command signatures (`"deploy <env> [region] -- [extra...]"`) and flag constraints (`oneOf`, `exclusive`, `together`, `atLeastOne`).
 - Composes commands, shared flags, and typed `ctx.state` with plain functions (`cli`, `command`, `middleware`, `group`, `use`).
 - Accepts built-in `Types.*` or any [Standard Schema v1](https://standardschema.dev) validator (Zod, Valibot, ArkType).
-- Includes aligned `--help` output, typo suggestions, a structured logger, and `@clack/core`-based prompts (`clerc/prompts`).
-- Runs in memory via `app.run(argv, { terminal: createMemoryTerminal() })` without mutating globals or calling `process.exit()`.
+- Includes `--help` output, typo suggestions, a terminal logger, callout boxes, spinners, and interactive prompts (`clerc/prompts`).
+- Tests cleanly in memory with `app.run(argv, { terminal: createMemoryTerminal() })`.
 
 ## Quick Start
 
@@ -186,16 +186,16 @@ test("previews staging deploy", async () => {
 
 ## Packages
 
-| Package                                                              | Description                                                                       |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [`clerc`](./packages/clerc)                                          | Core framework: parser, commands, middleware, constraints, help, and diagnostics. |
-| [`@clerc/ui`](./packages/ui)                                         | Terminal UI: aligned logger, callout boxes, spinners, and interactive prompts.    |
-| [`@clerc/theme`](./packages/theme)                                   | Semantic ANSI theme and terminal color/Unicode detection.                         |
-| [`@clerc/docgen`](./packages/docgen)                                 | Generate `man(7)` pages and Markdown documentation from a CLI model.              |
-| [`@clerc/plugin-completions`](./packages/plugin-completions)         | Tab completion scripts for Bash, Zsh, Fish, and PowerShell.                       |
-| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | Expose CLI commands as MCP tools over stdio or Streamable HTTP.                   |
-| [`@clerc/plugin-prompts`](./packages/plugin-prompts)                 | Prompt for missing required arguments and flags in interactive TTYs.              |
-| [`@clerc/plugin-update-notifier`](./packages/plugin-update-notifier) | Background npm update checker middleware and banner renderer.                     |
+| Package                                                              | Description                                                                   |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`clerc`](./packages/clerc)                                          | Core framework: commands, flags, args, middleware, constraints, help, and UI. |
+| [`@clerc/ui`](./packages/ui)                                         | Terminal UI: logger, callout boxes, spinners, and interactive prompts.        |
+| [`@clerc/theme`](./packages/theme)                                   | Terminal color theme and styling helpers.                                     |
+| [`@clerc/docgen`](./packages/docgen)                                 | Generate `man(7)` pages and Markdown documentation from your CLI.             |
+| [`@clerc/plugin-completions`](./packages/plugin-completions)         | Tab completion scripts for Bash, Zsh, Fish, and PowerShell.                   |
+| [`@clerc/plugin-mcp`](./packages/plugin-mcp)                         | Expose CLI commands as MCP tools over stdio or Streamable HTTP.               |
+| [`@clerc/plugin-prompts`](./packages/plugin-prompts)                 | Prompt for missing required arguments and flags in interactive TTYs.          |
+| [`@clerc/plugin-update-notifier`](./packages/plugin-update-notifier) | Check npm for newer package versions while commands run.                      |
 
 ## Documentation
 

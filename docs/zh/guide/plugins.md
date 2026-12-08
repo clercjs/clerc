@@ -4,16 +4,16 @@ title: 插件
 
 # 插件
 
-Clerc 没有单独的 `Plugin` 类。无论是业务内部抽离的可复用模块，还是发布到 npm 的第三方插件，本质上都只是返回 **`Middleware`**、**`Command`** 或 **`Command[]`** 的普通函数：
+在 Clerc 中，可复用能力就是返回 **`Middleware`**、**`Command`** 或 **`Command[]`** 的普通函数：
 
 | 形态          | 返回值                 | 示例                                     | 挂载方式                                  |
 | ------------- | ---------------------- | ---------------------------------------- | ----------------------------------------- |
 | 中间件工厂    | `Middleware<F, S>`     | `withAuth()`、`updateNotifier()`         | `cli({ use: [...] })` 或 `use(mw, cmds)`  |
 | 命令 / 命令集 | `Command \| Command[]` | `mcp()`、`completions()`、业务子命令模块 | `commands: [...]` 或 `group(title, cmds)` |
 
-## 词法作用域中间件封装
+## 局部挂载的可复用中间件
 
-编写返回 `middleware({ ... })` 的工厂函数（无需手写返回类型标注，以便 TypeScript 完整保留选项与 `ctx.state` 的推导类型），既可挂在根 `cli({ use })` 上，也可用 `use(mw, commands)` 仅挂载给部分命令：
+编写返回 `middleware({ ... })` 的工厂函数，交由 TypeScript 自动推导返回类型，从而完整保留选项和 `ctx.state` 类型。既可挂在根 `cli({ use })` 上，也可用 `use(mw, commands)` 仅作用于部分命令：
 
 ```ts
 import { cli, command, group, middleware, use } from "clerc";
@@ -24,7 +24,7 @@ export const withAuth = (defaultRole = "viewer") =>
       token: {
         type: String,
         env: "ACME_TOKEN",
-        description: "API 认证令牌",
+        description: "API authentication token",
       },
     },
     setup(ctx) {
@@ -62,15 +62,15 @@ const app = cli({
 });
 ```
 
-由于 `auth` 是通过 `use(auth, [whoami])` 局部挂载的，同级的 `ping` 完全不受影响——既不接受也不展示 `--token`；而在 `whoami` 的 `use: [auth]` 和外层 `use(auth, [whoami])` 中复用的同一个 `auth` 实例会自动按引用去重。
+`use(auth, [whoami])` 只把 `--token` 和 `ctx.state.user` 挂载到 `whoami`，`ping` 不受影响。同一个 `auth` 实例同时出现在 `whoami` 的 `use: [auth]` 和外层 `use(auth, [whoami])` 时，运行期只执行一次。
 
 <CliPlayground demo="plugins/authPluginDemo" />
 
 ## `meta` 元数据扩充
 
-命令、选项和参数均支持开放的 `meta` 字段，适合由命令声明静态元数据、由中间件或外部工具消费（例如 `@clerc/plugin-mcp` 读取的 `meta.mcp`）。
+命令、选项和参数都支持开放的 `meta` 字段，供中间件或外部工具读取（例如 `@clerc/plugin-mcp` 的 `meta.mcp`）。
 
-通过扩充 `CommandCustomMeta`、`FlagCustomMeta` 或 `ArgCustomMeta`，即可为 `meta` 提供完整的类型检查与自动补全：
+扩充 `CommandCustomMeta`、`FlagCustomMeta` 或 `ArgCustomMeta` 即可为 `meta` 获得类型检查与自动补全：
 
 ```ts
 import { cli, command, middleware } from "clerc";
