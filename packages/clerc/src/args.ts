@@ -1,31 +1,40 @@
+import type { CompletionOption } from "./complete";
 import {
-  ClercError,
   InvalidSchemaError,
   MissingRequiredArgumentError,
   UnexpectedArgumentError,
   ValidationError,
 } from "./errors";
+import type { ResolveValidationResult } from "./middleware";
 import { DOUBLE_DASH } from "./parser";
 import type {
   ArrayConstraintOptions,
   DefaultValue,
   InferSingleType,
   SingleType,
-  StrictOptions,
   TypeConverter,
-  UnwrapDefault,
 } from "./schema";
 import {
+  convertArrayValue,
   convertItemList,
   convertResolvedSingle,
   describeType,
-  isStandardSchema,
+  stringJsonSchema,
   validateArraySchemaOptions,
   withArrayJsonSchema,
 } from "./schema";
-import type { CompletionOption, ResolveValidationResult } from "./types";
 import type { CamelCase, Prettify } from "./utils";
 import { camelCase, evaluateDefault } from "./utils";
+import type {
+  ContextualOptionValue,
+  InferOptionDefault,
+} from "./value-pipeline";
+import {
+  applyResolvedPatch,
+  normalizeSchemaOption,
+  readEnvValue,
+  validateResolvedValue,
+} from "./value-pipeline";
 
 export interface ArgCustomMeta {}
 export type ArgMeta = ArgCustomMeta & Record<string, unknown>;
@@ -59,18 +68,12 @@ export interface ArgOptions<
 
 export type ArgDefinitionValue = SingleType | ArgOptions;
 
-type ContextualArgValue<V> = [V] extends [never]
-  ? ArgOptions
-  : V extends SingleType
-    ? V
-    : StrictOptions<V, ArgOptions>;
-
 export type ContextualArgs<
   Spec extends string,
   Args extends Partial<Record<ExtractArgNames<Spec>, any>>,
 > = {
   readonly [K in keyof Args]: K extends ExtractArgNames<Spec>
-    ? ContextualArgValue<Args[K]>
+    ? ContextualOptionValue<Args[K], ArgOptions>
     : never;
 } & Partial<Record<Exclude<ExtractArgNames<Spec>, keyof Args>, ArgOptions>>;
 
@@ -99,31 +102,31 @@ type ResolveArgType<
       : string
   : string;
 
-type InferArgDefault<
-  Name extends string,
+type InferNamedArg<
+  Key extends string,
   Args extends Partial<Record<string, any>>,
-  Fallback,
-> = Name extends keyof Args
-  ? NonNullable<Args[Name]> extends { readonly default: infer D }
-    ? [D] extends [undefined]
-      ? Fallback
-      : UnwrapDefault<D>
-    : Fallback
-  : Fallback;
+  Kind extends "variadic" | "required" | "optional",
+> = Record<
+  Key,
+  Kind extends "variadic"
+    ? ResolveArgType<Key, Args>[]
+    : Kind extends "required"
+      ? ResolveArgType<Key, Args>
+      : | ResolveArgType<Key, Args>
+        | (Key extends keyof Args
+            ? InferOptionDefault<NonNullable<Args[Key]>, undefined>
+            : undefined)
+>;
 
 type InferTokenArg<
   Token extends string,
   Args extends Partial<Record<string, any>>,
 > = Token extends `<${infer Name}...>` | `[${infer Name}...]`
-  ? Record<CamelCase<Name>, ResolveArgType<CamelCase<Name>, Args>[]>
+  ? InferNamedArg<CamelCase<Name>, Args, "variadic">
   : Token extends `<${infer Name}>`
-    ? Record<CamelCase<Name>, ResolveArgType<CamelCase<Name>, Args>>
+    ? InferNamedArg<CamelCase<Name>, Args, "required">
     : Token extends `[${infer Name}]`
-      ? Record<
-          CamelCase<Name>,
-          | ResolveArgType<CamelCase<Name>, Args>
-          | InferArgDefault<CamelCase<Name>, Args, undefined>
-        >
+      ? InferNamedArg<CamelCase<Name>, Args, "optional">
       : {};
 
 type InferSpecArgsAcc<
@@ -145,19 +148,21 @@ const ARG_TOKEN_REGEX = /^(?:<([\w-]+)(\.\.\.)?>|\[([\w-]+)(\.\.\.)?\])$/;
 const isArgToken = (token: string): boolean =>
   token === DOUBLE_DASH || token.startsWith("<") || token.startsWith("[");
 
-const defaultStringJsonSchema = (): Record<string, unknown> => ({
-  type: "string",
-});
-
-interface CompiledArgItem extends ArgDescriptor {
+export interface CompiledArgEntry extends ArgDescriptor {
   readonly convert?: TypeConverter;
 }
 
 export interface CompiledArgs {
   readonly descriptors: readonly ArgDescriptor[];
-  readonly main: readonly CompiledArgItem[];
-  readonly doubleDash: readonly CompiledArgItem[];
+  readonly byName: ReadonlyMap<string, CompiledArgEntry>;
+  readonly main: readonly CompiledArgEntry[];
+  readonly doubleDash: readonly CompiledArgEntry[];
   readonly hasDoubleDashSpec: boolean;
+}
+
+export interface ArgResolutionState {
+  readonly args: Record<string, unknown>;
+  readonly provided: Set<string>;
 }
 
 export function parseCommandSpec(spec: string): {
@@ -173,7 +178,6 @@ export function parseCommandSpec(spec: string): {
 
   const nameTokens: string[] = [];
   const argTokens: string[] = [];
-
   for (const token of trimmed.split(/\s+/)) {
     if (argTokens.length > 0 || isArgToken(token)) {
       if (!isArgToken(token)) {
@@ -195,8 +199,8 @@ function compileArgSlice(
   argDefs: Readonly<Record<string, ArgDefinitionValue>> | undefined,
   afterDoubleDash: boolean,
   seen: Set<string>,
-): CompiledArgItem[] {
-  const items: CompiledArgItem[] = [];
+): CompiledArgEntry[] {
+  const items: CompiledArgEntry[] = [];
   let hasOptional = false;
 
   for (const [i, token] of tokens.entries()) {
@@ -227,11 +231,7 @@ function compileArgSlice(
     hasOptional ||= !isRequired;
 
     const def = argDefs?.[name];
-    const norm: ArgOptions | undefined =
-      typeof def === "function" || isStandardSchema(def)
-        ? { type: def as SingleType }
-        : (def as ArgOptions | undefined);
-
+    const norm = def ? normalizeSchemaOption<ArgOptions>(def) : undefined;
     if (isRequired && norm?.default !== undefined) {
       throw new InvalidSchemaError(
         `required argument "${name}" cannot have a default value`,
@@ -242,9 +242,7 @@ function compileArgSlice(
     }
 
     const typeDesc = norm?.type ? describeType(norm.type) : undefined;
-    const itemJsonSchema = typeDesc
-      ? typeDesc.toJsonSchema
-      : defaultStringJsonSchema;
+    const itemJsonSchema = typeDesc ? typeDesc.toJsonSchema : stringJsonSchema;
     items.push({
       name,
       rawName,
@@ -297,44 +295,31 @@ export function compileArgs(
     }
   }
 
+  const allEntries = [...main, ...doubleDash];
+
   return {
-    descriptors: [...main, ...doubleDash],
+    descriptors: allEntries,
+    byName: new Map(allEntries.map((entry) => [entry.name, entry])),
     main,
     doubleDash,
     hasDoubleDashSpec: ddIdx !== -1,
   };
 }
 
-async function resolveTypedArgValue(
-  item: CompiledArgItem,
+const resolveTypedArgValue = (
+  item: CompiledArgEntry,
   value: unknown,
   strictArray = false,
-): Promise<unknown> {
-  if (item.isVariadic) {
-    if (Array.isArray(value)) {
-      return convertItemList(item.convert, item.token, value, item);
-    }
-    if (!strictArray && typeof value === "string") {
-      const items =
-        value.trim() === "" ? [] : value.split(",").map((s) => s.trim());
-
-      return convertItemList(item.convert, item.token, items, item);
-    }
-
-    throw new ValidationError(item.token, value, [
-      {
-        message: strictArray
-          ? "expected an array"
-          : "expected an array or string",
-      },
-    ]);
-  }
-
-  return convertResolvedSingle(item.convert, item.token, value);
-}
+): Promise<unknown> =>
+  item.isVariadic
+    ? convertArrayValue(item.convert, item.token, value, {
+        strict: strictArray,
+        constraints: item,
+      })
+    : convertResolvedSingle(item.convert, item.token, value);
 
 async function applyExplicitArgSlice(
-  items: readonly CompiledArgItem[],
+  items: readonly CompiledArgEntry[],
   values: readonly string[],
   result: Record<string, unknown>,
   provided: Set<string>,
@@ -361,17 +346,12 @@ async function applyExplicitArgSlice(
       continue;
     }
 
-    const envValue = item.env ? env[item.env] : undefined;
-    if (envValue !== undefined && envValue !== "") {
+    const envValue = readEnvValue(env, item.env);
+    if (envValue !== undefined) {
       provided.add(item.name);
       result[item.name] = await resolveTypedArgValue(item, envValue);
     }
   }
-}
-
-export interface ArgResolutionState {
-  readonly args: Record<string, unknown>;
-  readonly provided: Set<string>;
 }
 
 export async function resolveExplicitArgs(
@@ -401,87 +381,6 @@ export async function resolveExplicitArgs(
   return { args, provided };
 }
 
-function validateKnownArgNames(
-  descriptors: readonly ArgDescriptor[],
-  inputArgs?: Readonly<Record<string, unknown>>,
-): void {
-  if (!inputArgs) {
-    return;
-  }
-  const known = new Set(descriptors.map((item) => item.name));
-  for (const [name, value] of Object.entries(inputArgs)) {
-    if (value !== undefined && !known.has(name)) {
-      throw new ValidationError(name, value, [
-        { message: `unknown argument '${name}'` },
-      ]);
-    }
-  }
-}
-
-function serializeArgSlice(
-  defs: readonly ArgDescriptor[],
-  inputArgs?: Readonly<Record<string, unknown>>,
-): { readonly values: string[]; readonly owners: ArgDescriptor[] } {
-  const values: string[] = [];
-  const owners: ArgDescriptor[] = [];
-  let missing: string | undefined;
-
-  for (const arg of defs) {
-    const value =
-      inputArgs && Object.hasOwn(inputArgs, arg.name)
-        ? inputArgs[arg.name]
-        : undefined;
-    if (value === undefined) {
-      missing ??= arg.name;
-
-      continue;
-    }
-    if (arg.isVariadic && !Array.isArray(value)) {
-      throw new ValidationError(arg.token, value, [
-        { message: "expected an array" },
-      ]);
-    }
-    const items = arg.isVariadic ? (value as unknown[]) : [value];
-    if (items.length === 0) {
-      missing ??= arg.name;
-
-      continue;
-    }
-    if (missing !== undefined) {
-      throw new ClercError(`"${arg.name}" cannot be set without "${missing}"`, {
-        code: "ERR_VALIDATION",
-      });
-    }
-    for (const item of items) {
-      values.push(String(item));
-      owners.push(arg);
-    }
-  }
-
-  return { values, owners };
-}
-
-export function serializeArgs(
-  descriptors: readonly ArgDescriptor[],
-  inputArgs?: Readonly<Record<string, unknown>>,
-): {
-  readonly main: readonly string[];
-  readonly after: readonly string[];
-  readonly mainOwners: readonly ArgDescriptor[];
-} {
-  validateKnownArgNames(descriptors, inputArgs);
-  const main = serializeArgSlice(
-    descriptors.filter((arg) => !arg.afterDoubleDash),
-    inputArgs,
-  );
-  const after = serializeArgSlice(
-    descriptors.filter((arg) => arg.afterDoubleDash),
-    inputArgs,
-  );
-
-  return { main: main.values, after: after.values, mainOwners: main.owners };
-}
-
 export async function resolveStructuredArgs(
   compiled: CompiledArgs,
   inputArgs: Readonly<Record<string, unknown>> | undefined,
@@ -489,48 +388,49 @@ export async function resolveStructuredArgs(
 ): Promise<ArgResolutionState> {
   const args: Record<string, unknown> = {};
   const provided = new Set<string>();
-  const allItems = [...compiled.main, ...compiled.doubleDash];
-  validateKnownArgNames(allItems, inputArgs);
 
-  for (const item of allItems) {
-    if (
-      inputArgs &&
-      Object.hasOwn(inputArgs, item.name) &&
-      inputArgs[item.name] !== undefined
-    ) {
+  if (inputArgs) {
+    for (const [name, value] of Object.entries(inputArgs)) {
+      if (value !== undefined && !compiled.byName.has(name)) {
+        throw new ValidationError(name, value, [
+          { message: `unknown argument '${name}'` },
+        ]);
+      }
+    }
+  }
+
+  for (const item of compiled.byName.values()) {
+    const rawValue =
+      inputArgs && Object.hasOwn(inputArgs, item.name)
+        ? inputArgs[item.name]
+        : undefined;
+    if (rawValue === undefined) {
+      const envValue = readEnvValue(env, item.env);
+      if (envValue !== undefined) {
+        provided.add(item.name);
+        args[item.name] = await resolveTypedArgValue(item, envValue);
+      }
+    } else {
       provided.add(item.name);
-      args[item.name] = await resolveTypedArgValue(
-        item,
-        inputArgs[item.name],
-        true,
-      );
-    } else if (item.env && env[item.env]) {
-      provided.add(item.name);
-      args[item.name] = await resolveTypedArgValue(item, env[item.env]);
+      args[item.name] = await resolveTypedArgValue(item, rawValue, true);
     }
   }
 
   return { args, provided };
 }
 
-export async function applyResolvedArgs(
+export const applyResolvedArgs = (
   compiled: CompiledArgs,
   state: ArgResolutionState,
   patch: Readonly<Record<string, unknown>>,
-): Promise<void> {
-  const byName = new Map(compiled.descriptors.map((item) => [item.name, item]));
-  for (const [name, value] of Object.entries(patch)) {
-    if (value === undefined || state.provided.has(name)) {
-      continue;
-    }
-    const item = byName.get(name);
-    if (!item) {
-      continue;
-    }
-    state.args[name] = await resolveTypedArgValue(item, value);
-    state.provided.add(name);
-  }
-}
+): Promise<void> =>
+  applyResolvedPatch(
+    compiled.byName,
+    state.args,
+    state.provided,
+    patch,
+    resolveTypedArgValue,
+  );
 
 export function finalizeCompiledArgs(
   compiled: CompiledArgs,
@@ -559,32 +459,15 @@ export function finalizeCompiledArgs(
   return { args: state.args, provided: state.provided };
 }
 
-export async function validateArgValue(
+export const validateArgValue = (
   compiled: CompiledArgs,
   name: string,
   value: unknown,
-): Promise<ResolveValidationResult> {
-  const item = compiled.descriptors.find((d) => d.name === name);
-  if (!item) {
-    const error = new ValidationError(name, value, [
-      { message: `unknown argument '${name}'` },
-    ]);
-
-    return { ok: false, message: error.issues[0].message, error };
-  }
-  try {
-    const resolved = await resolveTypedArgValue(item, value);
-
-    return { ok: true, value: resolved };
-  } catch (err) {
-    if (err instanceof ValidationError) {
-      return {
-        ok: false,
-        message: err.issues[0]?.message ?? err.message,
-        error: err,
-      };
-    }
-
-    throw err;
-  }
-}
+): Promise<ResolveValidationResult> =>
+  validateResolvedValue(
+    compiled.byName.get(name),
+    name,
+    `unknown argument '${name}'`,
+    value,
+    resolveTypedArgValue,
+  );

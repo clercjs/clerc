@@ -1,21 +1,20 @@
-import { serializeArgs } from "./args";
-import type { CommandNode } from "./command-tree";
-import { getCommandFlags, resolveCommandNode } from "./command-tree";
 import {
   ClercError,
   InvalidSchemaError,
   UnknownFlagError,
   ValidationError,
 } from "./errors";
-import { flagToArgvSpec } from "./flags";
 import type { FlagKind } from "./schema";
-import type { CliModel, InvokeInput } from "./types";
+import {
+  INVALID_BOOL_MSG,
+  INVALID_COUNTER_MSG,
+  parseBooleanLiteral,
+  parseCounterLiteral,
+} from "./schema";
 import { camelCase, formatFlagName, kebabCase } from "./utils";
 
 export const DOUBLE_DASH = "--";
 export const IMPLICIT_FLAG_VALUE = Symbol("clerc.implicitFlagValue");
-export const INVALID_BOOL_MSG = "expected a boolean ('true' or 'false')";
-export const INVALID_COUNTER_MSG = "expected a non-negative integer or boolean";
 
 export type RawInputType = string | boolean;
 
@@ -87,6 +86,12 @@ export interface ScanResult {
   readonly stoppedAt: number;
 }
 
+export interface NextPositionalResult {
+  readonly token?: string;
+  readonly index: number;
+  readonly stoppedAt: number;
+}
+
 export interface ArgvParser {
   readonly parse: (args: readonly string[]) => ArgvParseResult;
   readonly scan: (
@@ -94,6 +99,10 @@ export interface ArgvParser {
     onPositional: ScanCallback,
     startIndex?: number,
   ) => ScanResult;
+  readonly nextPositional: (
+    args: readonly string[],
+    startIndex?: number,
+  ) => NextPositionalResult;
   readonly format: (input?: ArgvFormatInput) => string[];
 }
 
@@ -104,11 +113,27 @@ interface CompiledFlag {
   readonly optionalValue: boolean;
 }
 
-interface LookupTables {
-  readonly byKey: ReadonlyMap<string, CompiledFlag>;
-  readonly byName: Record<string, CompiledFlag>;
-  readonly byShortCode: (CompiledFlag | undefined)[] | undefined;
-  readonly byShortExtra: Record<string, CompiledFlag> | undefined;
+interface FlagStep {
+  readonly flag: CompiledFlag;
+  readonly negated?: boolean;
+  readonly inlineValue?: string;
+  readonly takesNext?: boolean;
+  readonly implicitValue?: boolean;
+}
+
+interface ParseState {
+  readonly positionals: string[];
+  doubleDash: readonly string[];
+  hasDoubleDash: boolean;
+  stoppedEarly: boolean;
+  readonly flags: FlagValues;
+  readonly unknown: Record<string, RawInputType>;
+  readonly unknownFlags: string[];
+  readonly provided: string[];
+  readonly missingValueFlags: string[];
+  readonly missingValueCandidates: Record<string, string>;
+  trailingMissingValueFlag?: string;
+  readonly invalidValues: InvalidFlagValue[];
 }
 
 const CHAR_DASH = 45; // '-'
@@ -139,30 +164,6 @@ const dashPrefixChar = (token: string): number =>
 const sameList = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
-export function parseBooleanLiteral(raw: string): boolean | undefined {
-  if (raw === "true" || raw === "1") {
-    return true;
-  }
-  if (raw === "false" || raw === "0") {
-    return false;
-  }
-  const lower = raw.toLowerCase();
-
-  return lower === "true" ? true : lower === "false" ? false : undefined;
-}
-
-export function parseCounterLiteral(raw: string): number | boolean | undefined {
-  const trimmed = raw.trim();
-  if (trimmed !== "") {
-    const num = Number(trimmed);
-    if (Number.isInteger(num) && num >= 0) {
-      return num;
-    }
-  }
-
-  return parseBooleanLiteral(trimmed);
-}
-
 function registerAlias(
   table: Record<string, CompiledFlag>,
   alias: string,
@@ -182,9 +183,9 @@ function registerNameVariants(
   table: Record<string, CompiledFlag>,
   name: string,
   entry: CompiledFlag,
-  primaryLabel: string,
+  label: string,
 ): void {
-  registerAlias(table, name, entry, primaryLabel);
+  registerAlias(table, name, entry, label);
   const camel = camelCase(name);
   if (camel !== name) {
     registerAlias(table, camel, entry, "alias");
@@ -195,45 +196,165 @@ function registerNameVariants(
   }
 }
 
-function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
-  const byKey = new Map<string, CompiledFlag>();
-  const byName: Record<string, CompiledFlag> = Object.create(null);
-  let byShortCode: (CompiledFlag | undefined)[] | undefined;
-  let byShortExtra: Record<string, CompiledFlag> | undefined;
+function setFlagValue(
+  state: ParseState,
+  key: string,
+  val: FlagValues[string],
+): void {
+  if (state.flags[key] === undefined) {
+    state.provided.push(key);
+  }
+  state.flags[key] = val;
+}
 
-  for (const spec of specs) {
-    const { key, kind, short } = spec;
-    if (key.length < 2) {
-      throw new InvalidSchemaError(
-        `Flag "${key}" name must be at least 2 characters long.`,
-      );
-    }
-    if (short !== undefined && short.length !== 1) {
-      throw new InvalidSchemaError(
-        `Flag "${key}" short flag must be exactly 1 character long.`,
-      );
-    }
-    if (
-      hasReservedChar(key) ||
-      (short !== undefined && (hasReservedChar(short) || short === "-"))
-    ) {
-      throw new InvalidSchemaError(
-        `Flag "${key}" contains reserved characters.`,
-      );
+function applyBooleanOrCounter(
+  state: ParseState,
+  key: string,
+  kind: "boolean" | "counter",
+  negated: boolean,
+  rawValue: string | undefined,
+): void {
+  if (kind === "boolean") {
+    const parsed =
+      rawValue === undefined ? true : parseBooleanLiteral(rawValue);
+    if (parsed === undefined) {
+      state.invalidValues.push({
+        flag: key,
+        value: rawValue!,
+        message: INVALID_BOOL_MSG,
+      });
+    } else {
+      setFlagValue(state, key, negated ? !parsed : parsed);
     }
 
-    const entry: CompiledFlag = {
+    return;
+  }
+
+  const prev = (state.flags[key] as number | undefined) ?? 0;
+  if (rawValue === undefined) {
+    setFlagValue(state, key, prev + 1);
+
+    return;
+  }
+  const parsed = parseCounterLiteral(rawValue);
+  if (parsed === undefined) {
+    state.invalidValues.push({
+      flag: key,
+      value: rawValue,
+      message: INVALID_COUNTER_MSG,
+    });
+  } else {
+    setFlagValue(
+      state,
       key,
-      kind,
-      negatable: kind === "boolean" && spec.negatable !== false,
-      optionalValue: kind === "single" && Boolean(spec.optionalValue),
-    };
+      typeof parsed === "number" ? parsed : parsed ? prev + 1 : 0,
+    );
+  }
+}
 
-    byKey.set(key, entry);
-    registerNameVariants(byName, key, entry, "name");
+function formatFlagEntry(
+  tokens: string[],
+  spec: CompiledFlag,
+  value: unknown,
+): void {
+  const flagName = formatFlagName(spec.key);
+  switch (spec.kind) {
+    case "boolean": {
+      if (typeof value !== "boolean") {
+        throw new ValidationError(flagName, value, [
+          { message: INVALID_BOOL_MSG },
+        ]);
+      }
+      tokens.push(value ? flagName : `${flagName}=false`);
 
-    if (spec.aliases) {
-      for (const alias of spec.aliases) {
+      return;
+    }
+    case "counter": {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+        throw new ValidationError(flagName, value, [
+          { message: INVALID_COUNTER_MSG },
+        ]);
+      }
+      tokens.push(`${flagName}=${value}`);
+
+      return;
+    }
+    case "array": {
+      if (!Array.isArray(value)) {
+        throw new ValidationError(flagName, value, [
+          { message: "expected an array" },
+        ]);
+      }
+      for (const item of value) {
+        tokens.push(`${flagName}=${String(item)}`);
+      }
+
+      return;
+    }
+    case "single": {
+      if (value === IMPLICIT_FLAG_VALUE) {
+        if (!spec.optionalValue) {
+          throw new ValidationError(flagName, value, [
+            { message: "option does not accept an implicit value" },
+          ]);
+        }
+        tokens.push(flagName);
+      } else {
+        tokens.push(`${flagName}=${String(value)}`);
+      }
+    }
+  }
+}
+
+class CompiledArgvParser implements ArgvParser {
+  readonly #byKey = new Map<string, CompiledFlag>();
+  readonly #byName: Record<string, CompiledFlag> = Object.create(null);
+  readonly #byShortCode: (CompiledFlag | undefined)[] | undefined;
+  readonly #byShortExtra: Record<string, CompiledFlag> | undefined;
+  readonly #stopAtFirstPositional: boolean;
+  readonly #stopAtUnknownFlag: boolean;
+  readonly #stopPredicate?: StopParsingPredicate;
+  readonly #scanSkip?: ReadonlySet<string>;
+
+  constructor(specs: Iterable<ArgvFlagSpec>, options: ArgvParserOptions = {}) {
+    const { stopParsing, scanIgnore } = options;
+    this.#stopAtFirstPositional = stopParsing === "first-positional";
+    this.#stopAtUnknownFlag = stopParsing === "unknown-flag";
+    this.#stopPredicate =
+      typeof stopParsing === "function" ? stopParsing : undefined;
+    this.#scanSkip = scanIgnore?.length ? new Set(scanIgnore) : undefined;
+
+    for (const spec of specs) {
+      const { key, kind, short } = spec;
+      if (key.length < 2) {
+        throw new InvalidSchemaError(
+          `Flag "${key}" name must be at least 2 characters long.`,
+        );
+      }
+      if (short !== undefined && short.length !== 1) {
+        throw new InvalidSchemaError(
+          `Flag "${key}" short flag must be exactly 1 character long.`,
+        );
+      }
+      if (
+        hasReservedChar(key) ||
+        (short !== undefined && (hasReservedChar(short) || short === "-"))
+      ) {
+        throw new InvalidSchemaError(
+          `Flag "${key}" contains reserved characters.`,
+        );
+      }
+
+      const entry: CompiledFlag = {
+        key,
+        kind,
+        negatable: kind === "boolean" && spec.negatable !== false,
+        optionalValue: kind === "single" && Boolean(spec.optionalValue),
+      };
+      this.#byKey.set(key, entry);
+      registerNameVariants(this.#byName, key, entry, "name");
+
+      for (const alias of spec.aliases ?? []) {
         if (alias.length < 2) {
           throw new InvalidSchemaError(
             `Flag "${key}" alias "${alias}" must be at least 2 characters long.`,
@@ -244,487 +365,377 @@ function buildLookupTables(specs: Iterable<ArgvFlagSpec>): LookupTables {
             `Flag "${key}" alias "${alias}" contains reserved characters.`,
           );
         }
-        registerNameVariants(byName, alias, entry, "alias");
+        registerNameVariants(this.#byName, alias, entry, "alias");
       }
-    }
 
-    if (short !== undefined) {
-      const code = short.charCodeAt(0);
-      if (code < 128) {
-        // eslint-disable-next-line unicorn/no-new-array -- Fixed-size ASCII lookup table avoids Array.from iterator overhead
-        byShortCode ??= new Array<CompiledFlag | undefined>(128);
-        const existing = byShortCode[code];
-        if (existing && existing.key !== key) {
-          throw new InvalidSchemaError(
-            `Flag "${key}" short alias "${short}" conflicts with flag "${existing.key}".`,
-          );
+      if (short !== undefined) {
+        const code = short.charCodeAt(0);
+        if (code < 128) {
+          // eslint-disable-next-line unicorn/no-new-array -- Fixed-size ASCII lookup table avoids Array.from iterator overhead
+          this.#byShortCode ??= new Array<CompiledFlag | undefined>(128);
+          const existing = this.#byShortCode[code];
+          if (existing && existing.key !== key) {
+            throw new InvalidSchemaError(
+              `Flag "${key}" short alias "${short}" conflicts with flag "${existing.key}".`,
+            );
+          }
+          this.#byShortCode[code] = entry;
+        } else {
+          this.#byShortExtra ??= Object.create(null);
+          registerAlias(this.#byShortExtra!, short, entry, "short alias");
         }
-        byShortCode[code] = entry;
-      } else {
-        byShortExtra ??= Object.create(null);
-        registerAlias(byShortExtra!, short, entry, "short alias");
       }
     }
   }
 
-  return { byKey, byName, byShortCode, byShortExtra };
-}
-
-export function createArgvParser(
-  specs: Iterable<ArgvFlagSpec>,
-  options: ArgvParserOptions = {},
-): ArgvParser {
-  const { stopParsing, scanIgnore } = options;
-  const stopAtFirstPositional = stopParsing === "first-positional";
-  const stopAtUnknownFlag = stopParsing === "unknown-flag";
-  const stopPredicate =
-    typeof stopParsing === "function" ? stopParsing : undefined;
-  const scanSkip = scanIgnore?.length ? new Set(scanIgnore) : undefined;
-  const { byKey, byName, byShortCode, byShortExtra } = buildLookupTables(specs);
-
-  const lookupShort = (ch: string, code: number): CompiledFlag | undefined =>
-    code < 128 ? byShortCode?.[code] : byShortExtra?.[ch];
-
-  const isShortStart = (code: number, ch: string): boolean =>
-    isLetter(code) || lookupShort(ch, code) !== undefined;
-
-  function isKnownShortToken(token: string): boolean {
-    for (let j = 1; j < token.length; j++) {
-      const flag = lookupShort(token[j], token.charCodeAt(j));
-      if (flag === undefined) {
-        return false;
-      }
-      if (
-        isValueKind(flag.kind) ||
-        (j + 1 < token.length && token.charCodeAt(j + 1) === CHAR_EQ)
-      ) {
-        return true;
-      }
-    }
-
-    return true;
+  #lookupShort(ch: string, code: number): CompiledFlag | undefined {
+    return code < 128 ? this.#byShortCode?.[code] : this.#byShortExtra?.[ch];
   }
 
-  function resolveLongFlag(
-    name: string,
-  ): { readonly flag: CompiledFlag; readonly negated: boolean } | undefined {
-    const direct = byName[name];
-    if (direct) {
-      return { flag: direct, negated: false };
-    }
-    if (hasNoPrefix(name)) {
-      const candidate = byName[name.slice(3)];
-      if (candidate?.negatable) {
-        return { flag: candidate, negated: true };
-      }
-    }
-
-    return undefined;
+  #isShortStart(code: number, ch: string): boolean {
+    return isLetter(code) || this.#lookupShort(ch, code) !== undefined;
   }
 
-  function canConsumeNext(args: readonly string[], nextIndex: number): boolean {
+  #canConsumeNext(args: readonly string[], nextIndex: number): boolean {
     if (nextIndex >= args.length) {
       return false;
     }
     const next = args[nextIndex];
     const c1 = dashPrefixChar(next);
 
-    return c1 === 0 || (c1 !== CHAR_DASH && !isShortStart(c1, next[1]));
+    return c1 === 0 || (c1 !== CHAR_DASH && !this.#isShortStart(c1, next[1]));
   }
 
-  function parse(args: readonly string[]): ArgvParseResult {
-    const flags: FlagValues = Object.create(null);
-    const provided: string[] = [];
-    const positionals: string[] = [];
-    const unknown: Record<string, RawInputType> = Object.create(null);
-    const unknownFlags: string[] = [];
-    const missingValueFlags: string[] = [];
-    const missingValueCandidates: Record<string, string> = Object.create(null);
-    const invalidValues: InvalidFlagValue[] = [];
-    let doubleDash: readonly string[] = [];
-    let hasDoubleDash = false;
-    let stoppedEarly = false;
-    let trailingMissingValueFlag: string | undefined;
+  #resolveLong(name: string, inlineValue?: string): FlagStep | undefined {
+    let flag = this.#byName[name];
+    let negated = false;
+    if (!flag && hasNoPrefix(name)) {
+      const candidate = this.#byName[name.slice(3)];
+      if (candidate?.negatable) {
+        flag = candidate;
+        negated = true;
+      }
+    }
+    if (!flag) {
+      return undefined;
+    }
+    const needsArg = inlineValue === undefined && isValueKind(flag.kind);
 
+    return {
+      flag,
+      negated,
+      inlineValue,
+      takesNext: needsArg && !flag.optionalValue,
+      implicitValue: needsArg && flag.optionalValue,
+    };
+  }
+
+  #parseShortCluster(token: string): FlagStep[] | undefined {
+    const steps: FlagStep[] = [];
+    const len = token.length;
+
+    for (let j = 1; j < len; j++) {
+      const flag = this.#lookupShort(token[j], token.charCodeAt(j));
+      if (flag === undefined) {
+        return undefined;
+      }
+      const hasMore = j + 1 < len;
+      if (isValueKind(flag.kind)) {
+        if (hasMore) {
+          const start = token.charCodeAt(j + 1) === CHAR_EQ ? j + 2 : j + 1;
+          steps.push({ flag, inlineValue: token.slice(start) });
+        } else {
+          steps.push({
+            flag,
+            takesNext: !flag.optionalValue,
+            implicitValue: flag.optionalValue,
+          });
+        }
+
+        break;
+      }
+      if (hasMore && token.charCodeAt(j + 1) === CHAR_EQ) {
+        steps.push({ flag, inlineValue: token.slice(j + 2) });
+
+        break;
+      }
+      steps.push({ flag });
+    }
+
+    return steps;
+  }
+
+  #applyStep(
+    state: ParseState,
+    args: readonly string[],
+    index: number,
+    step: FlagStep,
+  ): number {
+    const { key, kind } = step.flag;
+    if (kind === "boolean" || kind === "counter") {
+      applyBooleanOrCounter(
+        state,
+        key,
+        kind,
+        Boolean(step.negated),
+        step.inlineValue,
+      );
+
+      return index;
+    }
+    if (step.implicitValue) {
+      setFlagValue(state, key, IMPLICIT_FLAG_VALUE);
+
+      return index;
+    }
+
+    const nextIndex = index + 1;
+    let val = step.inlineValue;
+    if (step.takesNext && this.#canConsumeNext(args, nextIndex)) {
+      val = args[nextIndex];
+      index = nextIndex;
+    }
+
+    if (val === undefined) {
+      if (!state.missingValueFlags.includes(key)) {
+        state.missingValueFlags.push(key);
+      }
+      if (nextIndex >= args.length) {
+        state.trailingMissingValueFlag = key;
+      } else if (args[nextIndex] !== DOUBLE_DASH) {
+        state.missingValueCandidates[key] ??= args[nextIndex];
+      }
+
+      return index;
+    }
+
+    if (kind === "array") {
+      const prev = state.flags[key] as string[] | undefined;
+      if (prev === undefined) {
+        setFlagValue(state, key, [val]);
+      } else {
+        prev.push(val);
+      }
+    } else {
+      setFlagValue(state, key, val);
+    }
+
+    return index;
+  }
+
+  #skipFlags(
+    args: readonly string[],
+    startIndex: number,
+  ): { readonly index: number; readonly isPositional: boolean } {
+    let i = startIndex;
+    while (i < args.length) {
+      const current = args[i];
+      const c1 = dashPrefixChar(current);
+      if (c1 === CHAR_DASH && current.length === 2) {
+        return { index: i, isPositional: false };
+      }
+      if (c1 === CHAR_DASH) {
+        const eq = current.indexOf("=", 2);
+        const step = this.#resolveLong(
+          eq === -1 ? current.slice(2) : current.slice(2, eq),
+          eq === -1 ? undefined : current.slice(eq + 1),
+        );
+        if (!step || this.#scanSkip?.has(step.flag.key)) {
+          return { index: i, isPositional: false };
+        }
+        i++;
+        if (step.takesNext && this.#canConsumeNext(args, i)) {
+          i++;
+        }
+
+        continue;
+      }
+      if (c1 !== 0 && this.#isShortStart(c1, current[1])) {
+        const steps = this.#parseShortCluster(current);
+        if (!steps || steps.some((s) => this.#scanSkip?.has(s.flag.key))) {
+          return { index: i, isPositional: false };
+        }
+        i++;
+        if (steps.at(-1)?.takesNext && this.#canConsumeNext(args, i)) {
+          i++;
+        }
+
+        continue;
+      }
+
+      return { index: i, isPositional: true };
+    }
+
+    return { index: i, isPositional: false };
+  }
+
+  public readonly parse = (args: readonly string[]): ArgvParseResult => {
+    const state: ParseState = {
+      positionals: [],
+      doubleDash: [],
+      hasDoubleDash: false,
+      stoppedEarly: false,
+      flags: Object.create(null),
+      unknown: Object.create(null),
+      unknownFlags: [],
+      provided: [],
+      missingValueFlags: [],
+      missingValueCandidates: Object.create(null),
+      invalidValues: [],
+    };
     const shouldStop = (
       kind: StopParsingTokenKind,
       raw: string,
       index: number,
     ): boolean =>
       Boolean(
-        stopPredicate?.({
+        this.#stopPredicate?.({
           kind,
           raw,
           index,
-          positionalCount: positionals.length,
+          positionalCount: state.positionals.length,
         }),
       );
-
-    function stopAt(index: number): void {
-      stoppedEarly = true;
-      positionals.push(...args.slice(index));
-    }
-
-    function setFlag(key: string, val: FlagValues[string]): void {
-      if (flags[key] === undefined) {
-        provided.push(key);
-      }
-      flags[key] = val;
-    }
-
-    function applyBooleanOrCounter(
+    const stopAt = (index: number): void => {
+      state.stoppedEarly = true;
+      state.positionals.push(...args.slice(index));
+    };
+    const recordUnknown = (
+      rawFlag: string,
       key: string,
-      kind: "boolean" | "counter",
-      negated: boolean,
-      rawValue: string | undefined,
-    ): void {
-      if (kind === "boolean") {
-        const parsed =
-          rawValue === undefined ? true : parseBooleanLiteral(rawValue);
-        if (parsed === undefined) {
-          invalidValues.push({
-            flag: key,
-            value: rawValue!,
-            message: INVALID_BOOL_MSG,
-          });
-        } else {
-          setFlag(key, negated ? !parsed : parsed);
-        }
-
-        return;
+      value: string | undefined,
+    ): void => {
+      if (!state.unknownFlags.includes(rawFlag)) {
+        state.unknownFlags.push(rawFlag);
       }
-
-      if (rawValue === undefined) {
-        setFlag(key, ((flags[key] as number | undefined) ?? 0) + 1);
-
-        return;
-      }
-
-      const parsed = parseCounterLiteral(rawValue);
-      if (parsed === undefined) {
-        invalidValues.push({
-          flag: key,
-          value: rawValue,
-          message: INVALID_COUNTER_MSG,
-        });
-      } else if (typeof parsed === "number") {
-        setFlag(key, parsed);
-      } else if (parsed) {
-        setFlag(key, ((flags[key] as number | undefined) ?? 0) + 1);
-      } else {
-        setFlag(key, 0);
-      }
-    }
-
-    function assignValue(
-      key: string,
-      kind: "single" | "array",
-      val: string | undefined,
-      nextIndex: number,
-    ): void {
-      if (val === undefined) {
-        if (!missingValueFlags.includes(key)) {
-          missingValueFlags.push(key);
-        }
-        if (nextIndex >= args.length) {
-          trailingMissingValueFlag = key;
-        } else if (args[nextIndex] !== DOUBLE_DASH) {
-          missingValueCandidates[key] ??= args[nextIndex];
-        }
-      } else if (kind === "array") {
-        const prev = flags[key] as string[] | undefined;
-        if (prev === undefined) {
-          setFlag(key, [val]);
-        } else {
-          prev.push(val);
-        }
-      } else {
-        setFlag(key, val);
-      }
-    }
+      state.unknown[key] = value ?? true;
+    };
 
     for (let i = 0; i < args.length; i++) {
       const current = args[i];
-      const curLen = current.length;
       const c1 = dashPrefixChar(current);
 
-      if (c1 !== 0) {
-        if (c1 === CHAR_DASH && curLen === 2) {
-          hasDoubleDash = true;
-          doubleDash = args.slice(i + 1);
+      if (c1 === CHAR_DASH && current.length === 2) {
+        state.hasDoubleDash = true;
+        state.doubleDash = args.slice(i + 1);
 
-          break;
-        }
+        break;
+      }
 
-        if (c1 === CHAR_DASH) {
-          const eq = current.indexOf("=", 2);
-          const name = eq === -1 ? current.slice(2) : current.slice(2, eq);
-          const resolved = resolveLongFlag(name);
-
-          if (!resolved) {
-            if (stopAtUnknownFlag || shouldStop("unknown-flag", current, i)) {
-              stopAt(i);
-
-              break;
-            }
-            const rawFlag =
-              eq === -1 || name.length === 0 ? current : current.slice(0, eq);
-            if (!unknownFlags.includes(rawFlag)) {
-              unknownFlags.push(rawFlag);
-            }
-            unknown[camelCase(name)] = eq === -1 ? true : current.slice(eq + 1);
-
-            continue;
-          }
-
-          if (shouldStop("known-flag", current, i)) {
-            stopAt(i);
-
-            break;
-          }
-
-          const {
-            flag: { key, kind, optionalValue },
-            negated,
-          } = resolved;
-
-          if (kind === "boolean" || kind === "counter") {
-            applyBooleanOrCounter(
-              key,
-              kind,
-              negated,
-              eq === -1 ? undefined : current.slice(eq + 1),
-            );
-          } else if (eq === -1 && optionalValue) {
-            setFlag(key, IMPLICIT_FLAG_VALUE);
-          } else {
-            const nextIndex = i + 1;
-            const val =
-              eq === -1
-                ? canConsumeNext(args, nextIndex)
-                  ? args[++i]
-                  : undefined
-                : current.slice(eq + 1);
-            assignValue(key, kind, val, nextIndex);
-          }
-
-          continue;
-        }
-
-        if (isShortStart(c1, current[1])) {
-          const known = isKnownShortToken(current);
+      if (c1 === CHAR_DASH) {
+        const eq = current.indexOf("=", 2);
+        const name = eq === -1 ? current.slice(2) : current.slice(2, eq);
+        const inlineValue = eq === -1 ? undefined : current.slice(eq + 1);
+        const step = this.#resolveLong(name, inlineValue);
+        if (!step) {
           if (
-            (!known && stopAtUnknownFlag) ||
-            shouldStop(known ? "known-flag" : "unknown-flag", current, i)
+            this.#stopAtUnknownFlag ||
+            shouldStop("unknown-flag", current, i)
           ) {
             stopAt(i);
 
             break;
           }
-          if (!known) {
-            const eq = current.indexOf("=", 1);
-            const rawFlag = eq === -1 ? current : current.slice(0, eq);
-            if (!unknownFlags.includes(rawFlag)) {
-              unknownFlags.push(rawFlag);
-            }
-            unknown[rawFlag.slice(1)] =
-              eq === -1 ? true : current.slice(eq + 1);
-
-            continue;
-          }
-
-          for (let j = 1; j < curLen; j++) {
-            const flag = lookupShort(current[j], current.charCodeAt(j));
-            if (flag === undefined) {
-              break;
-            }
-
-            const { key, kind, optionalValue } = flag;
-            if (kind === "boolean" || kind === "counter") {
-              if (j + 1 < curLen && current.charCodeAt(j + 1) === CHAR_EQ) {
-                applyBooleanOrCounter(key, kind, false, current.slice(j + 2));
-
-                break;
-              }
-              applyBooleanOrCounter(key, kind, false, undefined);
-            } else {
-              if (j + 1 >= curLen && optionalValue) {
-                setFlag(key, IMPLICIT_FLAG_VALUE);
-
-                break;
-              }
-              const nextIndex = i + 1;
-              const val =
-                j + 1 < curLen
-                  ? current.slice(
-                      current.charCodeAt(j + 1) === CHAR_EQ ? j + 2 : j + 1,
-                    )
-                  : canConsumeNext(args, nextIndex)
-                    ? args[++i]
-                    : undefined;
-              assignValue(key, kind, val, nextIndex);
-
-              break;
-            }
-          }
+          const rawFlag =
+            eq === -1 || name.length === 0 ? current : current.slice(0, eq);
+          recordUnknown(rawFlag, camelCase(name), inlineValue);
 
           continue;
         }
+        if (shouldStop("known-flag", current, i)) {
+          stopAt(i);
+
+          break;
+        }
+        i = this.#applyStep(state, args, i, step);
+
+        continue;
       }
 
-      if (stopAtFirstPositional || shouldStop("positional", current, i)) {
+      if (c1 !== 0 && this.#isShortStart(c1, current[1])) {
+        const steps = this.#parseShortCluster(current);
+        const known = steps !== undefined;
+        if (
+          (!known && this.#stopAtUnknownFlag) ||
+          shouldStop(known ? "known-flag" : "unknown-flag", current, i)
+        ) {
+          stopAt(i);
+
+          break;
+        }
+        if (!known) {
+          const eq = current.indexOf("=", 1);
+          const rawFlag = eq === -1 ? current : current.slice(0, eq);
+          recordUnknown(
+            rawFlag,
+            rawFlag.slice(1),
+            eq === -1 ? undefined : current.slice(eq + 1),
+          );
+
+          continue;
+        }
+        for (const step of steps) {
+          i = this.#applyStep(state, args, i, step);
+        }
+
+        continue;
+      }
+
+      if (this.#stopAtFirstPositional || shouldStop("positional", current, i)) {
         stopAt(i);
 
         break;
       }
-      positionals.push(current);
+      state.positionals.push(current);
     }
 
-    return {
-      positionals,
-      doubleDash,
-      hasDoubleDash,
-      stoppedEarly,
-      flags,
-      unknown,
-      unknownFlags,
-      provided,
-      missingValueFlags,
-      missingValueCandidates,
-      trailingMissingValueFlag,
-      invalidValues,
-    };
-  }
+    return state;
+  };
 
-  function scan(
+  public readonly nextPositional = (
+    args: readonly string[],
+    startIndex = 0,
+  ): NextPositionalResult => {
+    const { index, isPositional } = this.#skipFlags(args, startIndex);
+
+    return isPositional
+      ? { token: args[index], index, stoppedAt: index }
+      : { index: -1, stoppedAt: index };
+  };
+
+  public readonly scan = (
     args: readonly string[],
     onPositional: ScanCallback,
     startIndex = 0,
-  ): ScanResult {
+  ): ScanResult => {
     let i = startIndex;
-
     while (i < args.length) {
-      const current = args[i];
-      const curLen = current.length;
-      const c1 = dashPrefixChar(current);
-
-      if (c1 !== 0) {
-        if (c1 === CHAR_DASH && curLen === 2) {
-          return { stoppedAt: i };
-        }
-
-        if (c1 === CHAR_DASH) {
-          const eq = current.indexOf("=", 2);
-          const name = eq === -1 ? current.slice(2) : current.slice(2, eq);
-          const resolved = resolveLongFlag(name);
-          if (!resolved || scanSkip?.has(resolved.flag.key)) {
-            return { stoppedAt: i };
-          }
-
-          i++;
-          if (
-            eq === -1 &&
-            isValueKind(resolved.flag.kind) &&
-            !resolved.flag.optionalValue &&
-            canConsumeNext(args, i)
-          ) {
-            i++;
-          }
-
-          continue;
-        }
-
-        if (isShortStart(c1, current[1])) {
-          let takesNext = false;
-          for (let j = 1; j < curLen; j++) {
-            const flag = lookupShort(current[j], current.charCodeAt(j));
-            if (flag === undefined || scanSkip?.has(flag.key)) {
-              return { stoppedAt: i };
-            }
-            if (isValueKind(flag.kind)) {
-              takesNext = j === curLen - 1 && !flag.optionalValue;
-
-              break;
-            }
-            if (j + 1 < curLen && current.charCodeAt(j + 1) === CHAR_EQ) {
-              break;
-            }
-          }
-
-          i++;
-          if (takesNext && canConsumeNext(args, i)) {
-            i++;
-          }
-
-          continue;
-        }
+      const { index, isPositional } = this.#skipFlags(args, i);
+      if (!isPositional || !onPositional(args[index], index)) {
+        return { stoppedAt: index };
       }
-
-      if (!onPositional(current, i)) {
-        return { stoppedAt: i };
-      }
-      i++;
+      i = index + 1;
     }
 
     return { stoppedAt: i };
-  }
+  };
 
-  function format(input: ArgvFormatInput = {}): string[] {
+  public readonly format = (input: ArgvFormatInput = {}): string[] => {
     const tokens: string[] = [];
 
     if (input.flags) {
       const unknownKeys = Object.keys(input.flags).filter(
-        (key) => input.flags![key] !== undefined && !byKey.has(key),
+        (key) => input.flags![key] !== undefined && !this.#byKey.has(key),
       );
       if (unknownKeys.length > 0) {
         throw new UnknownFlagError(unknownKeys);
       }
-
-      for (const spec of byKey.values()) {
+      for (const spec of this.#byKey.values()) {
         const value = Object.hasOwn(input.flags, spec.key)
           ? input.flags[spec.key]
           : undefined;
-        if (value === undefined) {
-          continue;
-        }
-
-        const flagName = formatFlagName(spec.key);
-        if (spec.kind === "boolean") {
-          if (typeof value !== "boolean") {
-            throw new ValidationError(flagName, value, [
-              { message: INVALID_BOOL_MSG },
-            ]);
-          }
-          tokens.push(value ? flagName : `${flagName}=false`);
-        } else if (spec.kind === "counter") {
-          if (
-            typeof value !== "number" ||
-            !Number.isInteger(value) ||
-            value < 0
-          ) {
-            throw new ValidationError(flagName, value, [
-              { message: INVALID_COUNTER_MSG },
-            ]);
-          }
-          tokens.push(`${flagName}=${value}`);
-        } else if (spec.kind === "array") {
-          if (!Array.isArray(value)) {
-            throw new ValidationError(flagName, value, [
-              { message: "expected an array" },
-            ]);
-          }
-          for (const item of value) {
-            tokens.push(`${flagName}=${String(item)}`);
-          }
-        } else if (value === IMPLICIT_FLAG_VALUE) {
-          if (!spec.optionalValue) {
-            throw new ValidationError(flagName, value, [
-              { message: "option does not accept an implicit value" },
-            ]);
-          }
-          tokens.push(flagName);
-        } else {
-          tokens.push(`${flagName}=${String(value)}`);
+        if (value !== undefined) {
+          formatFlagEntry(tokens, spec, value);
         }
       }
     }
@@ -745,7 +756,7 @@ export function createArgvParser(
       tokens.push(DOUBLE_DASH, ...doubleDash);
     }
 
-    const check = parse(tokens);
+    const check = this.parse(tokens);
     if (
       !sameList(check.positionals, positionals) ||
       check.hasDoubleDash !== hasDoubleDash ||
@@ -771,87 +782,10 @@ export function createArgvParser(
     }
 
     return tokens;
-  }
-
-  return { parse, scan, format };
+  };
 }
 
-export function formatCommandArgv(
-  node: CommandNode,
-  parser: ArgvParser,
-  input: InvokeInput,
-): string[] {
-  const { main, after, mainOwners } = serializeArgs(node.args, input.args);
-  const rawDoubleDash = input.doubleDash ?? [];
-  if (after.length > 0 && rawDoubleDash.length > 0) {
-    throw new ClercError(
-      'cannot specify both post-"--" arguments and "doubleDash"',
-      { code: "ERR_VALIDATION" },
-    );
-  }
-
-  const doubleDash = after.length > 0 ? after : rawDoubleDash;
-  const hasDoubleDashSpec =
-    node.args.some((arg) => arg.afterDoubleDash) ||
-    Boolean(node.command?.argTokens.includes(DOUBLE_DASH));
-  const flagTokens = parser.format({ flags: input.flags });
-  const collides =
-    main.length > 0 &&
-    (node.children.has(main[0]) || node.aliasIndex.has(main[0]));
-
-  const check = parser.parse([...flagTokens, ...main]);
-  const mainUnambiguous =
-    !collides &&
-    sameList(check.positionals, main) &&
-    (doubleDash.length === 0 || !check.stoppedEarly);
-
-  if (mainUnambiguous) {
-    return [
-      ...node.fullPath,
-      ...flagTokens,
-      ...main,
-      ...(doubleDash.length > 0 ? [DOUBLE_DASH, ...doubleDash] : []),
-    ];
-  }
-
-  if (!hasDoubleDashSpec) {
-    return [
-      ...node.fullPath,
-      ...flagTokens,
-      DOUBLE_DASH,
-      ...main,
-      ...doubleDash,
-    ];
-  }
-
-  if (collides) {
-    throw new ClercError(
-      `"${mainOwners[0].name}" cannot be "${main[0]}", it collides with a subcommand`,
-      { code: "ERR_VALIDATION" },
-    );
-  }
-  if (doubleDash.length > 0 && check.stoppedEarly) {
-    throw new ClercError(
-      'cannot format "--" arguments after stopParsing has already stopped',
-      { code: "ERR_VALIDATION" },
-    );
-  }
-
-  const badIdx = main.findIndex((v, i) => check.positionals[i] !== v);
-  const owner = mainOwners[badIdx === -1 ? 0 : badIdx];
-
-  throw new ClercError(
-    `"${owner.name}" cannot start with "-", it would be parsed as a flag`,
-    { code: "ERR_VALIDATION" },
-  );
-}
-
-export function toArgv(model: CliModel, input: InvokeInput): string[] {
-  const node = resolveCommandNode(model.tree, input.commandPath);
-  const parser = createArgvParser(
-    getCommandFlags(model, node, { includeBuiltins: true }).map(flagToArgvSpec),
-    { stopParsing: node.command?.stopParsing },
-  );
-
-  return formatCommandArgv(node, parser, input);
-}
+export const createArgvParser = (
+  specs: Iterable<ArgvFlagSpec>,
+  options?: ArgvParserOptions,
+): ArgvParser => new CompiledArgvParser(specs, options);

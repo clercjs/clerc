@@ -6,17 +6,12 @@ import type {
 } from "./args";
 import { parseCommandSpec } from "./args";
 import type { CheckInput } from "./check";
+import type { CompletionOption } from "./complete";
 import { InvalidSchemaError } from "./errors";
-import type {
-  FlagsGroupNode,
-  FlagsInput,
-  InferFlagsInput,
-  MergeFlagsTypes,
-  ValidateFlagsInput,
-} from "./flags";
+import type { FlagsGroupNode, FlagsInput, ValidateFlagsInput } from "./flags";
 import { createFlagsGroup } from "./flags";
 import type {
-  InferMiddlewaresFlags,
+  EffectiveFlags,
   InferMiddlewaresState,
   Middleware,
 } from "./middleware";
@@ -24,7 +19,6 @@ import type { StopParsingOption } from "./parser";
 import type {
   CommandHandler,
   CommandMeta,
-  CompletionOption,
   ErrorHandler,
   ExampleInput,
   MetaAsyncGetter,
@@ -32,8 +26,8 @@ import type {
 import type { MaybeArray } from "./utils";
 import { toArray } from "./utils";
 
-export const COMMAND_NODE: unique symbol = Symbol.for("clerc.command");
-export const COMMAND_ID: unique symbol = Symbol.for("clerc.commandId");
+const COMMAND_NODE: unique symbol = Symbol.for("clerc.command");
+const COMMAND_ID: unique symbol = Symbol.for("clerc.commandId");
 
 export type NonEmptySpec<S extends string> = S extends "" ? never : S;
 
@@ -64,16 +58,21 @@ export interface Command {
   readonly default?: Command;
   readonly run?: CommandHandler<any, any, any>;
   readonly meta?: CommandMeta;
-  /**
-   * @internal
-   */
   readonly builtin?: boolean;
 }
 
-type EffectiveFlags<
-  Use extends readonly Middleware<any, any>[],
-  F extends FlagsInput,
-> = MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<F>>;
+export interface RunnableCommandOptions<
+  TArgs extends Record<string, any>,
+  TFlags,
+  TState extends Record<string, any>,
+> {
+  readonly check?: CheckInput<TArgs, TFlags>;
+  readonly stopParsing?: StopParsingOption;
+  readonly deprecated?: boolean | string;
+  readonly complete?: CompletionOption<TArgs, TFlags>;
+  readonly default?: never;
+  readonly run?: CommandHandler<TArgs, TFlags, TState>;
+}
 
 interface CommandSharedOptions<
   Use extends readonly Middleware<any, any>[],
@@ -88,6 +87,7 @@ interface CommandSharedOptions<
     InferMiddlewaresState<Use>
   >;
   readonly hidden?: boolean;
+  readonly builtin?: boolean;
   readonly inheritGlobalFlags?: boolean;
   readonly deprecated?: boolean | string;
   readonly examples?: MetaAsyncGetter<readonly ExampleInput[]>;
@@ -101,23 +101,15 @@ export interface CommandOptions<
   Args extends Partial<Record<ExtractArgNames<Spec>, any>> = {},
   Use extends readonly Middleware<any, any>[] = readonly [],
   F extends FlagsInput = {},
-> extends CommandSharedOptions<Use, F> {
+>
+  extends
+    CommandSharedOptions<Use, F>,
+    RunnableCommandOptions<
+      InferCommandArgs<Spec, NoInfer<Args>>,
+      EffectiveFlags<Use, NoInfer<F>>,
+      InferMiddlewaresState<Use>
+    > {
   readonly args?: ContextualArgs<Spec, Args>;
-  readonly check?: CheckInput<
-    InferCommandArgs<Spec, NoInfer<Args>>,
-    EffectiveFlags<Use, NoInfer<F>>
-  >;
-  readonly stopParsing?: StopParsingOption;
-  readonly complete?: CompletionOption<
-    InferCommandArgs<Spec, NoInfer<Args>>,
-    EffectiveFlags<Use, NoInfer<F>>
-  >;
-  readonly default?: never;
-  readonly run?: CommandHandler<
-    InferCommandArgs<Spec, NoInfer<Args>>,
-    EffectiveFlags<Use, NoInfer<F>>,
-    InferMiddlewaresState<Use>
-  >;
 }
 
 export interface NamespaceCommandOptions<
@@ -131,29 +123,28 @@ export interface NamespaceCommandOptions<
   readonly run?: never;
 }
 
+export type CreateCommandInput = Omit<
+  Command,
+  typeof COMMAND_NODE | typeof COMMAND_ID
+>;
+
+export const createCommand = (
+  input: CreateCommandInput,
+  idLabel = input.name || "command",
+): Command => ({
+  [COMMAND_NODE]: true,
+  [COMMAND_ID]: Symbol(idLabel),
+  ...input,
+});
+
+export const isSameCommand = (a: Command, b?: Command): boolean =>
+  a[COMMAND_ID] === b?.[COMMAND_ID];
+
 const isCommand = (value: unknown): value is Command =>
   typeof value === "object" && value !== null && COMMAND_NODE in value;
 
-export function flattenCommands(items?: readonly CommandItem[]): Command[] {
-  if (!items || items.length === 0) {
-    return [];
-  }
-  const out: Command[] = [];
-  function visit(entry: CommandItem): void {
-    if (Array.isArray(entry)) {
-      for (const sub of entry) {
-        visit(sub);
-      }
-    } else {
-      out.push(entry as Command);
-    }
-  }
-  for (const item of items) {
-    visit(item);
-  }
-
-  return out;
-}
+export const flattenCommands = (items?: readonly CommandItem[]): Command[] =>
+  items ? ((items as readonly unknown[]).flat(Infinity) as Command[]) : [];
 
 export function command<
   Spec extends string,
@@ -169,14 +160,20 @@ export function command<
   spec: NonEmptySpec<Spec>,
   options: CommandOptions<Spec, Args, Use, F>,
 ): Command;
-export function command(spec: string, opts: Record<string, any> = {}): Command {
+export function command(
+  spec: string,
+  opts: CommandSharedOptions<any, any> &
+    Partial<Omit<RunnableCommandOptions<any, any, any>, "default">> & {
+      readonly args?: Readonly<Record<string, ArgDefinitionValue>>;
+      readonly default?: Command;
+    } = {},
+): Command {
   const parsed = parseCommandSpec(spec);
   if (!parsed.name) {
     throw new InvalidSchemaError(
       `command spec "${spec}" must include a command name; pass positional arguments directly to cli(spec, options) for a root command.`,
     );
   }
-
   if (opts.run && opts.default) {
     throw new InvalidSchemaError(
       'Cannot specify both "run" and "default" on the same command.',
@@ -188,33 +185,16 @@ export function command(spec: string, opts: Record<string, any> = {}): Command {
     );
   }
 
-  const children = opts.commands ? flattenCommands(opts.commands) : undefined;
-
-  return {
-    [COMMAND_NODE]: true,
-    [COMMAND_ID]: Symbol(parsed.name),
-    spec: spec.trim(),
-    name: parsed.name,
-    argTokens: parsed.argTokens,
-    aliases: opts.aliases,
-    description: opts.description,
-    args: opts.args,
-    flags: opts.flags,
-    use: opts.use,
-    check: opts.check,
-    onError: opts.onError,
-    stopParsing: opts.stopParsing,
-    hidden: opts.hidden,
-    inheritGlobalFlags: opts.inheritGlobalFlags,
-    deprecated: opts.deprecated,
-    examples: opts.examples,
-    notes: opts.notes,
-    complete: opts.complete,
-    commands: children,
-    default: opts.default,
-    run: opts.run,
-    meta: opts.meta,
-  };
+  return createCommand(
+    {
+      ...opts,
+      spec: spec.trim(),
+      name: parsed.name,
+      argTokens: parsed.argTokens,
+      commands: opts.commands ? flattenCommands(opts.commands) : undefined,
+    },
+    parsed.name,
+  );
 }
 
 export function use(
@@ -222,7 +202,7 @@ export function use(
   commands: CommandItem,
 ): Command[] {
   const mwList = toArray(middlewares);
-  const flat = flattenCommands(Array.isArray(commands) ? commands : [commands]);
+  const flat = flattenCommands(toArray(commands));
 
   return mwList.length === 0
     ? flat
@@ -236,11 +216,8 @@ function containsCommand(value: unknown): boolean {
   if (isCommand(value)) {
     return true;
   }
-  if (Array.isArray(value)) {
-    return value.some(containsCommand);
-  }
 
-  return false;
+  return Array.isArray(value) && value.some(containsCommand);
 }
 
 export function group(title: string, commands: CommandItem): Command[];
@@ -260,13 +237,9 @@ export function group(
     containsCommand(target) ||
     (Array.isArray(target) && target.length === 0)
   ) {
-    const flat = flattenCommands(
-      Array.isArray(target)
-        ? (target as readonly CommandItem[])
-        : [target as Command],
+    return flattenCommands(toArray(target as CommandItem)).map((cmd) =>
+      cmd.group ? cmd : { ...cmd, group: title },
     );
-
-    return flat.map((cmd) => (cmd.group ? cmd : { ...cmd, group: title }));
   }
 
   return createFlagsGroup(title, target as FlagsInput);

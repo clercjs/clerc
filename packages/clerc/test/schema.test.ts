@@ -10,9 +10,11 @@ import {
   ValidationError,
   atLeastOne,
   command,
+  exclusive,
   group,
   middleware,
   oneOf,
+  together,
 } from "../src";
 
 const createSyncSchema = <T>(
@@ -413,7 +415,7 @@ describe("Types and Standard Schema v1", () => {
               rawNum: Number,
               boundedNum: Types.Number(),
             },
-            oneOf({ alpha: Boolean }, { beta: Boolean }, {}),
+            oneOf({ alpha: Boolean }, { beta: Boolean }),
           ],
           run() {},
         }),
@@ -468,5 +470,109 @@ describe("Types and Standard Schema v1", () => {
     });
 
     expect(() => cyclicCli.buildModel()).toThrow(InvalidSchemaError);
+  });
+
+  it("supports variadic constraints with immutable .message() and .hints() chaining", async () => {
+    const terminal = createMemoryTerminal();
+
+    const baseOneOf = oneOf(
+      { m1: Boolean },
+      { m2: Boolean },
+      { m3: Boolean },
+      { m4: Boolean },
+      { m5: Boolean },
+    );
+    const customOneOf = baseOneOf
+      .message("pick a mode")
+      .hints("pass --m1", "or --m5");
+
+    expect(baseOneOf.options).toBeUndefined();
+    expect(customOneOf.options).toEqual({
+      message: "pick a mode",
+      hints: ["pass --m1", "or --m5"],
+    });
+
+    const baseExclusive = exclusive({ json: Boolean }, { yaml: Boolean });
+    const withHints = baseExclusive.hints("choose one format");
+    const withBoth = withHints.message("formats conflict");
+
+    expect(baseExclusive.options).toBeUndefined();
+    expect(withHints.options).toEqual({ hints: ["choose one format"] });
+    expect(withBoth.options).toEqual({
+      message: "formats conflict",
+      hints: ["choose one format"],
+    });
+
+    const app = createTestBaseCli({
+      commands: [
+        command("chain", {
+          flags: [
+            customOneOf,
+            withBoth,
+            together({ cert: String, key: String })
+              .message("TLS needs cert and key")
+              .hints("pass both --cert and --key"),
+            atLeastOne({ host: String, socket: String })
+              .hints("pass --host or --socket")
+              .message("endpoint required"),
+          ],
+          run() {},
+        }),
+      ],
+    });
+
+    const missingOneOf = await app.run(["chain", "--host", "localhost"], {
+      terminal,
+    });
+
+    expect(missingOneOf.ok).toBeFalsy();
+    expect(missingOneOf.error).toBeInstanceOf(ConstraintError);
+    expect((missingOneOf.error as ConstraintError).message).toBe("pick a mode");
+    expect((missingOneOf.error as ConstraintError).hints).toEqual([
+      "pass --m1",
+      "or --m5",
+    ]);
+
+    const conflictFormat = await app.run(
+      ["chain", "--m5", "--host", "localhost", "--json", "--yaml"],
+      { terminal },
+    );
+
+    expect(conflictFormat.ok).toBeFalsy();
+    expect((conflictFormat.error as ConstraintError).message).toBe(
+      "formats conflict",
+    );
+    expect((conflictFormat.error as ConstraintError).hints).toEqual([
+      "choose one format",
+    ]);
+
+    const missingPair = await app.run(
+      ["chain", "--m1", "--host", "localhost", "--cert", "c.pem"],
+      { terminal },
+    );
+
+    expect(missingPair.ok).toBeFalsy();
+    expect((missingPair.error as ConstraintError).message).toBe(
+      "TLS needs cert and key",
+    );
+    expect((missingPair.error as ConstraintError).hints).toEqual([
+      "pass both --cert and --key",
+    ]);
+
+    const missingEndpoint = await app.run(["chain", "--m1"], { terminal });
+
+    expect(missingEndpoint.ok).toBeFalsy();
+    expect((missingEndpoint.error as ConstraintError).message).toBe(
+      "endpoint required",
+    );
+    expect((missingEndpoint.error as ConstraintError).hints).toEqual([
+      "pass --host or --socket",
+    ]);
+
+    const valid = await app.run(["chain", "--m5", "--socket", "/tmp/s"], {
+      terminal,
+    });
+
+    expect(valid.ok).toBeTruthy();
   });
 });

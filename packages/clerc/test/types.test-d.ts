@@ -218,7 +218,7 @@ describe("core combinator static types & discriminated union narrowing", () => {
         oneOf(
           { token: { type: String, required: true } },
           { tokenFile: { type: String, required: true } },
-        ),
+        ).message("auth required"),
       ]),
       async setup(ctx) {
         expectTypeOf(ctx.flags.server).toEqualTypeOf<string>();
@@ -271,13 +271,17 @@ describe("core combinator static types & discriminated union narrowing", () => {
         {
           port: { type: Types.Integer({ min: 1, max: 65_535 }), default: 3000 },
         },
-        exclusive({ json: Boolean }, { yaml: Boolean }),
+        exclusive({ json: Boolean }, { yaml: Boolean }).hints(
+          "use --json or --yaml",
+        ),
         group(
           "TLS Options",
           together({
             cert: { type: String, required: true },
             key: { type: String, required: true },
-          }),
+          })
+            .message("cert and key required together")
+            .hints("pass both --cert and --key"),
         ),
       ],
       run(ctx) {
@@ -469,9 +473,19 @@ describe("core combinator static types & discriminated union narrowing", () => {
         exclusive(
           { count: Types.Counter },
           { mode: { type: String, default: "auto" } },
-          {},
-        ),
+          { extra: String },
+        ).hints("choose one"),
         oneOf({ a: Boolean }, { b: String }),
+        oneOf(
+          { f1: Boolean },
+          { f2: Boolean },
+          { f3: Boolean },
+          { f4: Boolean },
+          { f5: Boolean },
+        )
+          .message("pick one of five")
+          .hints("pass --f1 .. --f5"),
+        atLeastOne({ p1: String, p2: String }).message("need p1 or p2"),
       ],
       run(ctx) {
         expectTypeOf(ctx.flags.customFn).toEqualTypeOf<boolean | undefined>();
@@ -484,11 +498,28 @@ describe("core combinator static types & discriminated union narrowing", () => {
         expectTypeOf(ctx.flags.nativeBool).toEqualTypeOf<boolean>();
         expectTypeOf(ctx.flags.count).toEqualTypeOf<number>();
         expectTypeOf(ctx.flags.mode).toEqualTypeOf<string>();
+        expectTypeOf(ctx.flags.extra).toEqualTypeOf<string | undefined>();
         expectTypeOf(ctx.flags.a).toEqualTypeOf<boolean>();
         expectTypeOf(ctx.flags.b).toEqualTypeOf<string | undefined>();
+        expectTypeOf(ctx.flags.f5).toEqualTypeOf<boolean>();
+        expectTypeOf(ctx.flags.p1).toEqualTypeOf<string | undefined>();
         expectTypeOf(ctx.invoke).toBeFunction();
       },
     });
+
+    // @ts-expect-error oneOf requires at least 2 branches
+    oneOf({ onlyOne: Boolean });
+    exclusive(
+      // @ts-expect-error exclusive rejects unknown option keys inside branches
+      { bad: { type: Boolean, unknownOption: true } },
+      { ok: Boolean },
+    );
+    oneOf(
+      { ok1: Boolean },
+      { ok2: Boolean },
+      // @ts-expect-error oneOf rejects unknown option keys inside 3rd+ branches
+      { bad3: { type: Boolean, unknownOption: true } },
+    );
 
     const app = cli({ name: "typed", run() {} });
     expectTypeOf(app.invoke).toBeFunction();

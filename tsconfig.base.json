@@ -8,16 +8,15 @@
     "resolveJsonModule": true,
     "types": ["node"],
     "strict": true,
-    "strictNullChecks": true,
     "noEmit": true,
     "esModuleInterop": true,
-    "skipDefaultLibCheck": true,
     "skipLibCheck": true,
     "paths": {
       "@clerc/*": ["./packages/*/src/index.ts"],
       "@clerc/ui/prompts": ["./packages/ui/src/prompts.ts"],
       "clerc": ["./packages/clerc/src/index.ts"],
-      "clerc/prompts": ["./packages/clerc/src/prompts.ts"]
+      "clerc/prompts": ["./packages/clerc/src/prompts.ts"],
+      "clerc/tooling": ["./packages/clerc/src/tooling.ts"]
     }
   }
 }

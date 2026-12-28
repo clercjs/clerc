@@ -52,6 +52,7 @@ export interface HelpCommandItem {
 }
 
 export interface HelpCommandGroup {
+  readonly key?: string;
   readonly title: string;
   readonly items: readonly HelpCommandItem[];
 }
@@ -73,6 +74,7 @@ export interface HelpOptionItem {
 }
 
 export interface HelpOptionGroup {
+  readonly key?: string;
   readonly title: string;
   readonly tags?: readonly string[];
   readonly items: readonly HelpOptionItem[];
@@ -90,8 +92,55 @@ export interface HelpDocument {
   readonly commandGroups: readonly HelpCommandGroup[];
   readonly optionGroups: readonly HelpOptionGroup[];
   readonly globalOptionGroups: readonly HelpOptionGroup[];
+  readonly hasCustomCommandGroups: boolean;
+  readonly hasCustomOptionGroups: boolean;
+  readonly hasCustomGlobalOptionGroups: boolean;
   readonly examples: readonly HelpExampleItem[];
   readonly notes: readonly string[];
+}
+
+export interface BuildHelpDocumentOptions {
+  readonly filter?: (node: CommandNode) => boolean;
+}
+
+export const formatFullCommandName = (
+  cliName: string,
+  commandPath: readonly string[],
+): string =>
+  commandPath.length > 0 ? `${cliName} ${commandPath.join(" ")}` : cliName;
+
+export function formatUsageLine(usage: HelpUsage): string {
+  const parts = [usage.command];
+  if (usage.subcommand === "required") {
+    parts.push("<command>");
+  } else if (usage.subcommand === "optional") {
+    parts.push("[command]");
+  }
+  if (usage.hasOptions) {
+    parts.push("[options]");
+  }
+  for (const arg of usage.args) {
+    parts.push(arg.text);
+  }
+
+  return parts.join(" ");
+}
+
+export const formatDeprecationText = (deprecated?: boolean | string): string =>
+  deprecated
+    ? typeof deprecated === "string"
+      ? `deprecated: ${deprecated}`
+      : "deprecated"
+    : "";
+
+function getBucket<T>(map: Map<string, T[]>, key: string): T[] {
+  let list = map.get(key);
+  if (!list) {
+    list = [];
+    map.set(key, list);
+  }
+
+  return list;
 }
 
 function formatDefaultValue(value: unknown): string | undefined {
@@ -112,41 +161,35 @@ function formatDefaultValue(value: unknown): string | undefined {
   return safeStringify(value);
 }
 
-function buildOptionItem(
+const buildOptionItem = (
   flag: FlagDescriptor,
   constraints?: readonly string[],
-): HelpOptionItem {
-  const placeholder =
+): HelpOptionItem => ({
+  name: flag.name,
+  longName: flag.target,
+  short: flag.short,
+  aliases: flag.aliases.map(formatFlagName),
+  negatedName:
+    flag.kind === "boolean" && flag.negatable && flag.default === true
+      ? `--no-${flag.target.slice(2)}`
+      : undefined,
+  placeholder:
     flag.placeholder ??
     (flag.kind === "boolean" || flag.kind === "counter"
       ? undefined
-      : `<${flag.display}>`);
-  const negatedName =
-    flag.kind === "boolean" && flag.negatable && flag.default === true
-      ? `--no-${flag.target.slice(2)}`
-      : undefined;
-  const defaultText =
+      : `<${flag.display}>`),
+  optionalValue: flag.implicitValue !== undefined,
+  description: flag.description,
+  required: flag.required,
+  defaultText:
     flag.default !== undefined &&
     (flag.kind !== "boolean" || flag.default !== false)
       ? formatDefaultValue(flag.default)
-      : undefined;
-
-  return {
-    name: flag.name,
-    longName: flag.target,
-    short: flag.short,
-    aliases: flag.aliases.map(formatFlagName),
-    negatedName,
-    placeholder,
-    optionalValue: flag.implicitValue !== undefined,
-    description: flag.description,
-    required: flag.required,
-    defaultText,
-    env: flag.env,
-    deprecated: flag.deprecated,
-    ...(constraints?.length ? { constraints } : {}),
-  };
-}
+      : undefined,
+  env: flag.env,
+  deprecated: flag.deprecated,
+  ...(constraints?.length ? { constraints } : {}),
+});
 
 const buildArgumentItem = (arg: ArgDescriptor): HelpArgumentItem => ({
   name: arg.name,
@@ -171,21 +214,13 @@ function collectConstraintAnnotations(
   constraints: readonly FlagConstraint[],
   flagMap: ReadonlyMap<string, FlagDescriptor>,
   visibleFlagGroups: ReadonlySet<string>,
-): {
-  readonly flagTags: Map<string, string[]>;
-  readonly groupTags: Map<string, string[]>;
-} {
+) {
   const flagTags = new Map<string, string[]>();
   const groupTags = new Map<string, string[]>();
   const fmt = (name: string) =>
     flagMap.get(name)?.target ?? formatFlagName(name);
-
-  function pushTag(map: Map<string, string[]>, key: string, tag: string) {
-    let list = map.get(key);
-    if (!list) {
-      list = [];
-      map.set(key, list);
-    }
+  function pushUnique(map: Map<string, string[]>, key: string, tag: string) {
+    const list = getBucket(map, key);
     if (!list.includes(tag)) {
       list.push(tag);
     }
@@ -196,9 +231,8 @@ function collectConstraintAnnotations(
     if (activeFlags.length === 0) {
       continue;
     }
-
     if (constraint.group && visibleFlagGroups.has(constraint.group)) {
-      pushTag(
+      pushUnique(
         groupTags,
         constraint.group,
         GROUP_CONSTRAINT_BADGES[constraint.kind],
@@ -207,62 +241,71 @@ function collectConstraintAnnotations(
       continue;
     }
 
-    if (constraint.kind === "exclusive") {
-      for (const branch of constraint.branches) {
-        const others = constraint.branches
-          .filter((other) => other !== branch)
-          .flatMap((other) => other.flags)
-          .filter((f) => flagMap.has(f))
-          .map(fmt);
-        if (others.length > 0) {
+    switch (constraint.kind) {
+      case "exclusive": {
+        for (const branch of constraint.branches) {
+          const others = constraint.branches
+            .filter((other) => other !== branch)
+            .flatMap((other) => other.flags)
+            .filter((f) => flagMap.has(f))
+            .map(fmt);
+          if (others.length === 0) {
+            continue;
+          }
+          const tag = `conflicts: ${others.join(", ")}`;
           for (const f of branch.flags) {
             if (flagMap.has(f)) {
-              pushTag(flagTags, f, `conflicts: ${others.join(", ")}`);
+              pushUnique(flagTags, f, tag);
             }
           }
         }
+
+        break;
       }
+      case "together": {
+        for (const f of activeFlags) {
+          const others = activeFlags.filter((other) => other !== f).map(fmt);
+          if (others.length > 0) {
+            pushUnique(flagTags, f, `with: ${others.join(", ")}`);
+          }
+        }
 
-      continue;
-    }
-
-    if (constraint.kind === "together") {
-      for (const f of activeFlags) {
-        const others = activeFlags.filter((other) => other !== f).map(fmt);
-        if (others.length > 0) {
-          pushTag(flagTags, f, `with: ${others.join(", ")}`);
+        break;
+      }
+      case "oneOf":
+      case "atLeastOne": {
+        const tag = `${GROUP_CONSTRAINT_BADGES[constraint.kind]}: ${activeFlags.map(fmt).join(", ")}`;
+        for (const f of activeFlags) {
+          pushUnique(flagTags, f, tag);
         }
       }
-
-      continue;
-    }
-
-    const prefix = constraint.kind === "oneOf" ? "one of" : "at least one";
-    const listText = activeFlags.map(fmt).join(", ");
-    for (const f of activeFlags) {
-      pushTag(flagTags, f, `${prefix}: ${listText}`);
     }
   }
 
   return { flagTags, groupTags };
 }
 
-function groupItems<T, R>(
-  items: readonly T[],
-  getGroup: (item: T) => string | undefined,
-  mapItem: (item: T) => R,
-  groups: readonly GroupDefinition[],
-  ungroupedTitle: string,
-  groupsFirst: boolean,
-  groupTags?: ReadonlyMap<string, readonly string[]>,
-  groupedFallbackTitle?: string,
-): {
-  readonly title: string;
-  readonly tags?: readonly string[];
-  readonly items: readonly R[];
-}[] {
+function groupItems<T, R>(options: {
+  readonly items: readonly T[];
+  readonly getGroup: (item: T) => string | undefined;
+  readonly mapItem: (item: T) => R;
+  readonly groups: readonly GroupDefinition[];
+  readonly ungroupedTitle: string;
+  readonly groupedFallbackTitle?: string;
+  readonly groupsFirst: boolean;
+  readonly groupTags?: ReadonlyMap<string, readonly string[]>;
+}): {
+  readonly sections: readonly {
+    readonly key?: string;
+    readonly title: string;
+    readonly tags?: readonly string[];
+    readonly items: readonly R[];
+  }[];
+  readonly hasCustomHeadings: boolean;
+} {
+  const { items, getGroup, mapItem, groups, groupsFirst, groupTags } = options;
   if (items.length === 0) {
-    return [];
+    return { sections: [], hasCustomHeadings: false };
   }
 
   const ungrouped: R[] = [];
@@ -271,47 +314,40 @@ function groupItems<T, R>(
     const key = getGroup(item);
     const mapped = mapItem(item);
     if (key) {
-      let list = buckets.get(key);
-      if (!list) {
-        list = [];
-        buckets.set(key, list);
-      }
-      list.push(mapped);
+      getBucket(buckets, key).push(mapped);
     } else {
       ungrouped.push(mapped);
     }
   }
 
   const titleByKey = new Map(groups.map((g) => [g.key, g.title]));
-  const orderedKeys = new Set([...titleByKey.keys(), ...buckets.keys()]);
-  const groupSections: {
-    readonly title: string;
-    readonly tags?: readonly string[];
-    readonly items: readonly R[];
-  }[] = [];
-
-  for (const key of orderedKeys) {
-    const list = buckets.get(key);
-    if (list && list.length > 0) {
+  const groupSections = [...new Set([...titleByKey.keys(), ...buckets.keys()])]
+    .filter((key) => (buckets.get(key)?.length ?? 0) > 0)
+    .map((key) => {
       const tags = groupTags?.get(key);
-      groupSections.push({
+
+      return {
+        key,
         title: titleByKey.get(key) ?? key,
         ...(tags?.length ? { tags } : {}),
-        items: list,
-      });
-    }
-  }
+        items: buckets.get(key)!,
+      };
+    });
 
+  const hasCustomHeadings = groupSections.length > 0;
   const fallbackTitle =
-    groupSections.length > 0 && groupedFallbackTitle
-      ? groupedFallbackTitle
-      : ungroupedTitle;
+    hasCustomHeadings && options.groupedFallbackTitle
+      ? options.groupedFallbackTitle
+      : options.ungroupedTitle;
   const ungroupedSection =
     ungrouped.length > 0 ? [{ title: fallbackTitle, items: ungrouped }] : [];
 
-  return groupsFirst
-    ? [...groupSections, ...ungroupedSection]
-    : [...ungroupedSection, ...groupSections];
+  return {
+    sections: groupsFirst
+      ? [...groupSections, ...ungroupedSection]
+      : [...ungroupedSection, ...groupSections],
+    hasCustomHeadings,
+  };
 }
 
 function buildUsage(
@@ -321,36 +357,27 @@ function buildUsage(
   hasOptions: boolean,
   hasDefaultCommand: boolean,
 ): HelpUsage {
-  const command = node.command;
-  const argTokens = command?.argTokens ?? [];
   const hasRequiredAfterDd = node.args.some(
     (a) => a.afterDoubleDash && a.isRequired,
   );
 
-  const args: HelpUsageArg[] = argTokens.map((token) =>
-    token === DOUBLE_DASH
-      ? {
-          text: hasRequiredAfterDd ? DOUBLE_DASH : `[${DOUBLE_DASH}]`,
-          kind: "double-dash",
-          optional: !hasRequiredAfterDd,
-        }
-      : {
-          text: token,
-          kind: "arg",
-          optional: token.startsWith("["),
-        },
-  );
-
   return {
-    command:
-      node.fullPath.length > 0 ? `${name} ${node.fullPath.join(" ")}` : name,
+    command: formatFullCommandName(name, node.fullPath),
     subcommand: hasVisibleChildren
-      ? command?.run || hasDefaultCommand
+      ? node.command?.run || hasDefaultCommand
         ? "optional"
         : "required"
       : "none",
     hasOptions,
-    args,
+    args: (node.command?.argTokens ?? []).map((token) =>
+      token === DOUBLE_DASH
+        ? {
+            text: hasRequiredAfterDd ? DOUBLE_DASH : `[${DOUBLE_DASH}]`,
+            kind: "double-dash",
+            optional: !hasRequiredAfterDd,
+          }
+        : { text: token, kind: "arg", optional: token.startsWith("[") },
+    ),
   };
 }
 
@@ -364,51 +391,37 @@ export function formatCommandUsage(
     return undefined;
   }
 
-  const visibleChildren = model.tree.listVisibleChildren(node);
-  const hasVisibleFlags = getCommandFlags(model, node, {
-    includeBuiltins: true,
-  }).some((f) => !f.hidden);
-
-  const usage = buildUsage(
-    node,
-    model.meta.name,
-    visibleChildren.length > 0,
-    hasVisibleFlags,
-    Boolean(node.defaultChild),
+  return formatUsageLine(
+    buildUsage(
+      node,
+      model.meta.name,
+      model.tree.listVisibleChildren(node).length > 0,
+      getCommandFlags(model, node, { includeBuiltins: true }).some(
+        (f) => !f.hidden,
+      ),
+      Boolean(node.defaultChild),
+    ),
   );
-  const parts = [usage.command];
-  if (usage.subcommand === "required") {
-    parts.push("<command>");
-  } else if (usage.subcommand === "optional") {
-    parts.push("[command]");
-  }
-  if (usage.hasOptions) {
-    parts.push("[options]");
-  }
-  for (const arg of usage.args) {
-    parts.push(arg.text);
-  }
-
-  return parts.join(" ");
 }
 
 function resolveNodeGroup(
   node: CommandNode,
   tree: CommandTree,
+  filter?: (node: CommandNode) => boolean,
 ): string | undefined {
   if (node.command?.group) {
     return node.command.group;
   }
-  const children = tree.listVisibleChildren(node);
-  if (children.length === 0) {
-    return undefined;
-  }
-  const first = resolveNodeGroup(children[0], tree);
-  if (!first) {
-    return undefined;
-  }
+  const children = tree
+    .listVisibleChildren(node)
+    .filter((child) => !filter || filter(child));
+  const first =
+    children.length > 0
+      ? resolveNodeGroup(children[0], tree, filter)
+      : undefined;
 
-  return children.every((child) => resolveNodeGroup(child, tree) === first)
+  return first &&
+    children.every((child) => resolveNodeGroup(child, tree, filter) === first)
     ? first
     : undefined;
 }
@@ -416,11 +429,15 @@ function resolveNodeGroup(
 export async function buildHelpDocument(
   model: CliModel,
   node: CommandNode = model.tree.root,
+  options?: BuildHelpDocumentOptions,
 ): Promise<HelpDocument> {
   const { meta, tree, globalFlags, groups } = model;
   const command = node.command;
   const isRoot = node.fullPath.length === 0;
-  const visibleChildren = tree.listVisibleChildren(node);
+  const filter = options?.filter;
+  const visibleChildren = tree
+    .listVisibleChildren(node)
+    .filter((child) => !filter || filter(child));
   const orderedChildren = [
     ...visibleChildren.filter((child) => !child.command?.builtin),
     ...visibleChildren.filter((child) => Boolean(child.command?.builtin)),
@@ -434,22 +451,19 @@ export async function buildHelpDocument(
       : []),
     ...node.builtinFlags.filter((f) => !f.hidden),
   ];
-  const hasCommandFlags = visibleLocalFlags.length > 0;
-  const hasGlobalFlags = visibleGlobalFlags.length > 0;
 
   const examplesSource =
     command?.examples ?? (isRoot ? meta.examples : undefined);
   const rawExamples = examplesSource
     ? await resolveAsyncValue(examplesSource, meta)
     : [];
-
   const notesSource = command?.notes ?? (isRoot ? meta.notes : undefined);
   const notes = notesSource ? await resolveAsyncValue(notesSource, meta) : [];
 
-  const flagMap = new Map<string, FlagDescriptor>(
+  const flagMap = new Map(
     getCommandFlags(model, node)
       .filter((f) => !f.hidden)
-      .map((f) => [f.name, f]),
+      .map((f) => [f.name, f] as const),
   );
   const visibleFlagGroups = new Set(
     [...visibleLocalFlags, ...visibleGlobalFlags]
@@ -461,6 +475,40 @@ export async function buildHelpDocument(
     flagMap,
     visibleFlagGroups,
   );
+
+  const commandGroupResult = groupItems({
+    items: orderedChildren,
+    getGroup: (child) => resolveNodeGroup(child, tree, filter),
+    mapItem: (child) => ({
+      name: child.name,
+      aliases: child.aliases,
+      description: child.command?.description,
+      isDefault: child === node.defaultChild,
+      deprecated: child.command?.deprecated,
+    }),
+    groups: groups.commands,
+    ungroupedTitle: isRoot ? "Commands" : "Subcommands",
+    groupedFallbackTitle: isRoot ? "Other Commands" : "Other Subcommands",
+    groupsFirst: true,
+  });
+  const optionGroupResult = groupItems({
+    items: visibleLocalFlags,
+    getGroup: (f) => f.group,
+    mapItem: (f) => buildOptionItem(f, flagTags.get(f.name)),
+    groups: groups.flags,
+    ungroupedTitle: "Options",
+    groupsFirst: false,
+    groupTags,
+  });
+  const globalOptionGroupResult = groupItems({
+    items: visibleGlobalFlags,
+    getGroup: (f) => f.group,
+    mapItem: (f) => buildOptionItem(f, flagTags.get(f.name)),
+    groups: groups.flags,
+    ungroupedTitle: visibleLocalFlags.length > 0 ? "Global Options" : "Options",
+    groupsFirst: false,
+    groupTags,
+  });
 
   return {
     header: {
@@ -476,48 +524,16 @@ export async function buildHelpDocument(
       node,
       meta.name,
       visibleChildren.length > 0,
-      hasCommandFlags || hasGlobalFlags,
+      visibleLocalFlags.length > 0 || visibleGlobalFlags.length > 0,
       Boolean(node.defaultChild),
     ),
     arguments: node.args.map(buildArgumentItem),
-    commandGroups: groupItems(
-      orderedChildren,
-      (child) => resolveNodeGroup(child, tree),
-      (child) => ({
-        name: child.name,
-        aliases: child.aliases,
-        description: child.command?.description,
-        isDefault: child === node.defaultChild,
-        deprecated: child.command?.deprecated,
-      }),
-      groups.commands,
-      isRoot ? "Commands" : "Subcommands",
-      true,
-      undefined,
-      isRoot ? "Other Commands" : "Other Subcommands",
-    ),
-    optionGroups: hasCommandFlags
-      ? groupItems(
-          visibleLocalFlags,
-          (f) => f.group,
-          (f) => buildOptionItem(f, flagTags.get(f.name)),
-          groups.flags,
-          "Options",
-          false,
-          groupTags,
-        )
-      : [],
-    globalOptionGroups: hasGlobalFlags
-      ? groupItems(
-          visibleGlobalFlags,
-          (f) => f.group,
-          (f) => buildOptionItem(f, flagTags.get(f.name)),
-          groups.flags,
-          hasCommandFlags ? "Global Options" : "Options",
-          false,
-          groupTags,
-        )
-      : [],
+    commandGroups: commandGroupResult.sections,
+    optionGroups: optionGroupResult.sections,
+    globalOptionGroups: globalOptionGroupResult.sections,
+    hasCustomCommandGroups: commandGroupResult.hasCustomHeadings,
+    hasCustomOptionGroups: optionGroupResult.hasCustomHeadings,
+    hasCustomGlobalOptionGroups: globalOptionGroupResult.hasCustomHeadings,
     examples: rawExamples.map((entry) =>
       typeof entry === "string"
         ? { command: entry }

@@ -14,12 +14,6 @@ export default so1ve(
     },
   },
   {
-    files: ["examples/**"],
-    rules: {
-      "no-console": "off",
-    },
-  },
-  {
     files: [
       "packages/clerc/src/**",
       "packages/terminal/src/**",

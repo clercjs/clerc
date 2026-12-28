@@ -1,4 +1,5 @@
 import type { Theme } from "@clerc/theme";
+import { wrapText } from "@clerc/ui";
 
 import type { CommandNode } from "../command-tree";
 import type { CliModel, MetaAsyncGetter } from "../types";
@@ -11,13 +12,16 @@ import type {
   HelpOptionGroup,
   HelpOptionItem,
 } from "./document";
-import { buildHelpDocument } from "./document";
+import {
+  buildHelpDocument,
+  formatDeprecationText,
+  formatFullCommandName,
+} from "./document";
 import type { TwoColumnRow } from "./layout";
 import {
   MAX_READABLE_WIDTH,
   formatTwoColumn,
   measureColumnWidth,
-  wrapLine,
 } from "./layout";
 
 export interface HelpRenderContext {
@@ -30,6 +34,7 @@ export interface HelpRenderContext {
   readonly section: (
     heading: string,
     lines: readonly string[],
+    tags?: readonly string[],
   ) => string | undefined;
 }
 
@@ -70,6 +75,12 @@ export interface RenderHelpOptions extends BaseRenderHelpOptions {
   readonly footer?: MetaAsyncGetter<string | undefined | void>;
 }
 
+interface FormattedRowGroup {
+  readonly title: string;
+  readonly tags?: readonly string[];
+  readonly rows: readonly TwoColumnRow[];
+}
+
 const SNAP_MAX_COL_WIDTH = 18;
 const SNAP_MAX_DIFF = 6;
 
@@ -77,49 +88,44 @@ function formatDeprecatedTag(
   deprecated: boolean | string | undefined,
   theme: Theme,
 ): string | undefined {
-  if (!deprecated) {
-    return undefined;
-  }
+  const text = formatDeprecationText(deprecated);
 
-  return theme.warn(
-    typeof deprecated === "string"
-      ? `[deprecated: ${deprecated}]`
-      : "[deprecated]",
-  );
+  return text ? theme.warn(`[${text}]`) : undefined;
 }
 
-function formatArgumentRow(arg: HelpArgumentItem, theme: Theme): TwoColumnRow {
-  const tags: string[] = [];
-  if (arg.typeLabel) {
-    tags.push(theme.placeholder(`[${arg.typeLabel}]`));
-  }
-  if (arg.defaultText !== undefined) {
-    tags.push(theme.muted(`[default: ${arg.defaultText}]`));
-  }
-  if (arg.env) {
-    tags.push(theme.muted(`[env: ${arg.env}]`));
-  }
-
-  return [theme.command(arg.token), { text: arg.description, tags }];
-}
+const formatArgumentRow = (
+  arg: HelpArgumentItem,
+  theme: Theme,
+): TwoColumnRow => [
+  theme.command(arg.token),
+  {
+    text: arg.description,
+    tags: [
+      ...(arg.typeLabel ? [theme.placeholder(`[${arg.typeLabel}]`)] : []),
+      ...(arg.defaultText === undefined
+        ? []
+        : [theme.muted(`[default: ${arg.defaultText}]`)]),
+      ...(arg.env ? [theme.muted(`[env: ${arg.env}]`)] : []),
+    ],
+  },
+];
 
 function formatCommandRow(cmd: HelpCommandItem, theme: Theme): TwoColumnRow {
   const aliasPart =
     cmd.aliases.length > 0
       ? ` ${theme.muted(`(${cmd.aliases.join(", ")})`)}`
       : "";
-  const tags: string[] = [];
-  if (cmd.isDefault) {
-    tags.push(theme.muted("[default]"));
-  }
   const depTag = formatDeprecatedTag(cmd.deprecated, theme);
-  if (depTag) {
-    tags.push(depTag);
-  }
 
   return [
     `${theme.command(cmd.name)}${aliasPart}`,
-    { text: cmd.description, tags },
+    {
+      text: cmd.description,
+      tags: [
+        ...(cmd.isDefault ? [theme.muted("[default]")] : []),
+        ...(depTag ? [depTag] : []),
+      ],
+    },
   ];
 }
 
@@ -128,75 +134,66 @@ function formatOptionRow(
   theme: Theme,
   hasAnyShort: boolean,
 ): TwoColumnRow {
-  const base = opt.short
-    ? `${theme.flag(`-${opt.short}`)}${theme.muted(", ")}${theme.flag(opt.longName)}`
-    : `${hasAnyShort ? "    " : ""}${theme.flag(opt.longName)}`;
-  const aliasPart = opt.aliases
-    .map((alias) => `${theme.muted(", ")}${theme.flag(alias)}`)
-    .join("");
-  const negatedPart = opt.negatedName
-    ? `${theme.muted(", ")}${theme.flag(opt.negatedName)}`
-    : "";
+  const names = [
+    ...(opt.short ? [`-${opt.short}`] : []),
+    opt.longName,
+    ...opt.aliases,
+    ...(opt.negatedName ? [opt.negatedName] : []),
+  ].map(theme.flag);
+  const indent = !opt.short && hasAnyShort ? "    " : "";
   const placeholderPart = opt.placeholder
     ? opt.optionalValue
       ? theme.placeholder(`[=${opt.placeholder}]`)
       : ` ${theme.placeholder(opt.placeholder)}`
     : "";
-  const left = `${base}${aliasPart}${negatedPart}${placeholderPart}`;
-
-  const tags: string[] = [];
-  if (opt.required) {
-    tags.push(theme.muted("[required]"));
-  }
-  if (opt.defaultText !== undefined) {
-    tags.push(theme.muted(`[default: ${opt.defaultText}]`));
-  }
-  if (opt.env) {
-    tags.push(theme.muted(`[env: ${opt.env}]`));
-  }
   const depTag = formatDeprecatedTag(opt.deprecated, theme);
-  if (depTag) {
-    tags.push(depTag);
-  }
-  for (const constraint of opt.constraints ?? []) {
-    tags.push(theme.muted(`[${constraint}]`));
-  }
 
-  return [left, { text: opt.description, tags }];
+  return [
+    `${indent}${names.join(theme.muted(", "))}${placeholderPart}`,
+    {
+      text: opt.description,
+      tags: [
+        ...(opt.required ? [theme.muted("[required]")] : []),
+        ...(opt.defaultText === undefined
+          ? []
+          : [theme.muted(`[default: ${opt.defaultText}]`)]),
+        ...(opt.env ? [theme.muted(`[env: ${opt.env}]`)] : []),
+        ...(depTag ? [depTag] : []),
+        ...(opt.constraints ?? []).map((c) => theme.muted(`[${c}]`)),
+      ],
+    },
+  ];
 }
 
-function renderOptionGroups(
-  groups: readonly HelpOptionGroup[],
+const renderGroupedRows = (
+  groups: readonly FormattedRowGroup[],
+  formatRows: (rows: readonly TwoColumnRow[]) => string[],
   ctx: HelpRenderContext,
-): string | undefined {
-  const rendered = groups
-    .map((group) => {
-      const lines = ctx.formatOptions(
-        group.items.map((opt) =>
-          formatOptionRow(opt, ctx.theme, ctx.hasAnyShort),
-        ),
-      );
-      if (lines.length === 0) {
-        return undefined;
-      }
-      const badge = group.tags?.length
-        ? `  ${group.tags.map((t) => ctx.theme.muted(`[${t}]`)).join(" ")}`
-        : "";
+): string | undefined =>
+  groups
+    .map((group) =>
+      ctx.section(group.title, formatRows(group.rows), group.tags),
+    )
+    .filter((block): block is string => Boolean(block))
+    .join("\n\n") || undefined;
 
-      return `${ctx.theme.heading(group.title.toUpperCase())}${badge}\n${lines.join("\n")}`;
-    })
-    .filter((block): block is string => Boolean(block));
-
-  return rendered.length > 0 ? rendered.join("\n\n") : undefined;
-}
+const mapOptionGroups = (
+  groups: readonly HelpOptionGroup[],
+  theme: Theme,
+  hasAnyShort: boolean,
+): FormattedRowGroup[] =>
+  groups.map((group) => ({
+    title: group.title,
+    tags: group.tags,
+    rows: group.items.map((opt) => formatOptionRow(opt, theme, hasAnyShort)),
+  }));
 
 function formatExampleCommand(cmd: string, theme: Theme): string {
   const leadMatch = /^\$\s+/.exec(cmd);
-  if (!leadMatch) {
-    return cmd;
-  }
 
-  return `${theme.muted(leadMatch[0])}${cmd.slice(leadMatch[0].length)}`;
+  return leadMatch
+    ? `${theme.muted(leadMatch[0])}${cmd.slice(leadMatch[0].length)}`
+    : cmd;
 }
 
 function renderExampleLines(
@@ -224,11 +221,8 @@ function renderExampleLines(
 export const defaultHelpSections: HelpSectionRenderers = {
   header(doc, { theme, columns }) {
     const { name, commandPath, version, description, aliases } = doc.header;
-    const titleLeft = theme.brand(
-      commandPath.length === 0 ? name : `${name} ${commandPath.join(" ")}`,
-    );
     const titleParts = [
-      titleLeft,
+      theme.brand(formatFullCommandName(name, commandPath)),
       version ? theme.muted(version) : undefined,
     ].filter(Boolean);
     const aliasPart =
@@ -241,16 +235,12 @@ export const defaultHelpSections: HelpSectionRenderers = {
       ? `${titleParts.join(" ")}  ${aliasPart}`
       : titleParts.join(" ");
 
-    if (!description) {
-      return firstLine;
-    }
-
-    const wrapWidth = Math.min(columns, MAX_READABLE_WIDTH);
-    const descLines = description
-      .split("\n")
-      .flatMap((paragraph) => wrapLine(paragraph, wrapWidth));
-
-    return [firstLine, ...descLines].join("\n");
+    return description
+      ? [
+          firstLine,
+          ...wrapText(description, Math.min(columns, MAX_READABLE_WIDTH)),
+        ].join("\n")
+      : firstLine;
   },
 
   usage(doc, ctx) {
@@ -274,68 +264,53 @@ export const defaultHelpSections: HelpSectionRenderers = {
     return ctx.section("Usage", [`  ${parts.join(" ")}`]);
   },
 
-  arguments(doc, ctx) {
-    if (doc.arguments.length === 0) {
-      return undefined;
-    }
-
-    return ctx.section(
+  arguments: (doc, ctx) =>
+    ctx.section(
       "Arguments",
       ctx.formatOptions(
         doc.arguments.map((arg) => formatArgumentRow(arg, ctx.theme)),
       ),
-    );
-  },
+    ),
 
-  commands(doc, ctx) {
-    const rendered = doc.commandGroups
-      .map((group) =>
-        ctx.section(
-          group.title,
-          ctx.formatCommands(
-            group.items.map((cmd) => formatCommandRow(cmd, ctx.theme)),
-          ),
-        ),
-      )
-      .filter((block): block is string => Boolean(block));
+  commands: (doc, ctx) =>
+    renderGroupedRows(
+      doc.commandGroups.map((group) => ({
+        title: group.title,
+        rows: group.items.map((cmd) => formatCommandRow(cmd, ctx.theme)),
+      })),
+      ctx.formatCommands,
+      ctx,
+    ),
 
-    return rendered.length > 0 ? rendered.join("\n\n") : undefined;
-  },
+  options: (doc, ctx) =>
+    renderGroupedRows(
+      mapOptionGroups(doc.optionGroups, ctx.theme, ctx.hasAnyShort),
+      ctx.formatOptions,
+      ctx,
+    ),
 
-  options(doc, ctx) {
-    return renderOptionGroups(doc.optionGroups, ctx);
-  },
+  globalOptions: (doc, ctx) =>
+    renderGroupedRows(
+      mapOptionGroups(doc.globalOptionGroups, ctx.theme, ctx.hasAnyShort),
+      ctx.formatOptions,
+      ctx,
+    ),
 
-  globalOptions(doc, ctx) {
-    return renderOptionGroups(doc.globalOptionGroups, ctx);
-  },
-
-  examples(doc, ctx) {
-    if (doc.examples.length === 0) {
-      return undefined;
-    }
-
-    return ctx.section("Examples", renderExampleLines(doc.examples, ctx.theme));
-  },
+  examples: (doc, ctx) =>
+    ctx.section("Examples", renderExampleLines(doc.examples, ctx.theme)),
 
   notes(doc, ctx) {
-    if (doc.notes.length === 0) {
-      return undefined;
-    }
-
     const noteWidth = Math.max(
       20,
       Math.min(ctx.columns, MAX_READABLE_WIDTH) - 2,
     );
-    const lines = doc.notes.flatMap((note) =>
-      note
-        .split("\n")
-        .flatMap((paragraph) =>
-          wrapLine(paragraph, noteWidth).map((line) => `  ${line}`),
-        ),
-    );
 
-    return ctx.section("Notes", lines);
+    return ctx.section(
+      "Notes",
+      doc.notes.flatMap((note) =>
+        wrapText(note, noteWidth).map((line) => `  ${line}`),
+      ),
+    );
   },
 };
 
@@ -343,7 +318,7 @@ function resolveAlignedWidths(
   commandRows: readonly TwoColumnRow[],
   optionRows: readonly TwoColumnRow[],
   columns: number,
-): { readonly commandColWidth: number; readonly optionColWidth: number } {
+) {
   const commandColWidth = measureColumnWidth(commandRows, {
     maxWidth: columns,
   });
@@ -351,8 +326,10 @@ function resolveAlignedWidths(
 
   if (commandRows.length > 0 && optionRows.length > 0) {
     const maxW = Math.max(commandColWidth, optionColWidth);
-    const diff = Math.abs(commandColWidth - optionColWidth);
-    if (maxW <= SNAP_MAX_COL_WIDTH && diff <= SNAP_MAX_DIFF) {
+    if (
+      maxW <= SNAP_MAX_COL_WIDTH &&
+      Math.abs(commandColWidth - optionColWidth) <= SNAP_MAX_DIFF
+    ) {
       return { commandColWidth: maxW, optionColWidth: maxW };
     }
   }
@@ -364,29 +341,32 @@ export function renderHelpDocument(
   doc: HelpDocument,
   options: RenderHelpDocumentOptions,
 ): string {
-  const { theme, columns = 80, unicode = true } = options;
-  const sections: HelpSectionRenderers = {
-    ...defaultHelpSections,
-    ...options.sections,
-  };
+  const { theme, columns = 80, unicode = true, sections: overrides } = options;
+  const hasAnyShort =
+    doc.optionGroups.some((g) => g.items.some((o) => Boolean(o.short))) ||
+    doc.globalOptionGroups.some((g) => g.items.some((o) => Boolean(o.short)));
 
-  const allOptions = [
-    ...doc.optionGroups.flatMap((g) => g.items),
-    ...doc.globalOptionGroups.flatMap((g) => g.items),
-  ];
-  const hasAnyShort = allOptions.some((opt) => Boolean(opt.short));
-
-  const commandRows = doc.commandGroups.flatMap((g) =>
-    g.items.map((cmd) => formatCommandRow(cmd, theme)),
+  const argumentRows = doc.arguments.map((arg) =>
+    formatArgumentRow(arg, theme),
   );
-  const optionRows = [
-    ...doc.arguments.map((arg) => formatArgumentRow(arg, theme)),
-    ...allOptions.map((opt) => formatOptionRow(opt, theme, hasAnyShort)),
-  ];
+  const commandGroups: FormattedRowGroup[] = doc.commandGroups.map((group) => ({
+    title: group.title,
+    rows: group.items.map((cmd) => formatCommandRow(cmd, theme)),
+  }));
+  const optionGroups = mapOptionGroups(doc.optionGroups, theme, hasAnyShort);
+  const globalOptionGroups = mapOptionGroups(
+    doc.globalOptionGroups,
+    theme,
+    hasAnyShort,
+  );
 
   const { commandColWidth, optionColWidth } = resolveAlignedWidths(
-    commandRows,
-    optionRows,
+    commandGroups.flatMap((g) => g.rows),
+    [
+      ...argumentRows,
+      ...optionGroups.flatMap((g) => g.rows),
+      ...globalOptionGroups.flatMap((g) => g.rows),
+    ],
     columns,
   );
   const gap = columns >= 90 ? 4 : 3;
@@ -410,26 +390,40 @@ export function renderHelpDocument(
         maxWidth: columns,
         colWidth: optionColWidth,
       }),
-    section: (heading, lines) =>
-      lines.length > 0
-        ? `${theme.heading(heading.toUpperCase())}\n${lines.join("\n")}`
-        : undefined,
+    section: (heading, lines, tags) => {
+      if (lines.length === 0) {
+        return undefined;
+      }
+      const badge = tags?.length
+        ? `  ${tags.map((t) => theme.muted(`[${t}]`)).join(" ")}`
+        : "";
+
+      return `${theme.heading(heading.toUpperCase())}${badge}\n${lines.join("\n")}`;
+    },
   };
 
-  const blocks = [
+  return [
     options.header,
-    sections.header(doc, ctx),
-    sections.usage(doc, ctx),
-    sections.arguments(doc, ctx),
-    sections.commands(doc, ctx),
-    sections.options(doc, ctx),
-    sections.globalOptions(doc, ctx),
-    sections.examples(doc, ctx),
-    sections.notes(doc, ctx),
+    (overrides?.header ?? defaultHelpSections.header)(doc, ctx),
+    (overrides?.usage ?? defaultHelpSections.usage)(doc, ctx),
+    overrides?.arguments
+      ? overrides.arguments(doc, ctx)
+      : ctx.section("Arguments", ctx.formatOptions(argumentRows)),
+    overrides?.commands
+      ? overrides.commands(doc, ctx)
+      : renderGroupedRows(commandGroups, ctx.formatCommands, ctx),
+    overrides?.options
+      ? overrides.options(doc, ctx)
+      : renderGroupedRows(optionGroups, ctx.formatOptions, ctx),
+    overrides?.globalOptions
+      ? overrides.globalOptions(doc, ctx)
+      : renderGroupedRows(globalOptionGroups, ctx.formatOptions, ctx),
+    (overrides?.examples ?? defaultHelpSections.examples)(doc, ctx),
+    (overrides?.notes ?? defaultHelpSections.notes)(doc, ctx),
     options.footer,
-  ];
-
-  return blocks.filter(Boolean).join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export async function renderHelp(

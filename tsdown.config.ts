@@ -5,7 +5,7 @@ export default defineConfig({
     include: ["packages/*"],
     exclude: ["packages/test-utils"],
   },
-  entry: ["src/{index,prompts}.ts"],
+  entry: ["src/{index,prompts,tooling}.ts"],
   target: "node24",
   dts: true,
   minify: true,

@@ -7,17 +7,16 @@ import { describe, expect, it } from "vitest";
 
 import type { Command } from "../src";
 import { InvalidSchemaError, UnknownCommandError, cli, command } from "../src";
-import { COMMAND_ID, COMMAND_NODE } from "../src/command";
+import { createCommand } from "../src/command";
 import { CommandTreeBuilder } from "../src/command-tree";
 
-const makeDef = (name: string, aliases?: string | string[]): Command => ({
-  [COMMAND_NODE]: true,
-  [COMMAND_ID]: Symbol(name),
-  spec: name,
-  name,
-  argTokens: [],
-  aliases,
-});
+const makeDef = (name: string, aliases?: string | string[]): Command =>
+  createCommand({
+    spec: name,
+    name,
+    argTokens: [],
+    aliases,
+  });
 
 describe("CommandTree", () => {
   it("resolves nested subcommands and space-delimited command specs", async () => {

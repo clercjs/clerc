@@ -5,7 +5,7 @@ import type { MaybeArray } from "./utils";
 
 export interface CheckContext<
   Args extends Record<string, any> = Record<string, any>,
-  Flags extends Record<string, any> = Record<string, any>,
+  Flags = Record<string, any>,
 > {
   readonly args: Args;
   readonly flags: Flags;
@@ -26,31 +26,17 @@ export type CheckResult = void | string | CheckFailure;
 
 export type CheckFn<
   Args extends Record<string, any> = Record<string, any>,
-  Flags extends Record<string, any> = Record<string, any>,
+  Flags = Record<string, any>,
 > = (ctx: CheckContext<Args, Flags>) => CheckResult | Promise<CheckResult>;
 
 export type CheckInput<
   Args extends Record<string, any> = Record<string, any>,
-  Flags extends Record<string, any> = Record<string, any>,
+  Flags = Record<string, any>,
 > = MaybeArray<CheckFn<Args, Flags>>;
 
-export function collectChecks(
+export const collectChecks = (
   inputs: readonly (CheckInput<any, any> | undefined)[],
-): readonly CheckFn[] {
-  const checks: CheckFn[] = [];
-  for (const input of inputs) {
-    if (!input) {
-      continue;
-    }
-    if (Array.isArray(input)) {
-      checks.push(...input);
-    } else {
-      checks.push(input as CheckFn);
-    }
-  }
-
-  return checks;
-}
+): readonly CheckFn[] => inputs.flatMap<CheckFn>((input) => input ?? []);
 
 export async function validateChecks(
   checks: readonly CheckFn[],

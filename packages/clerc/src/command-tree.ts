@@ -2,7 +2,7 @@ import type { ArgDescriptor } from "./args";
 import type { Command } from "./command";
 import { InvalidSchemaError, UnknownCommandError } from "./errors";
 import type { FlagConstraint, FlagDescriptor } from "./flags";
-import type { ScanCallback, ScanResult } from "./parser";
+import type { ArgvParser } from "./parser";
 import { DOUBLE_DASH } from "./parser";
 import type { CliModel } from "./types";
 import type { Mutable } from "./utils";
@@ -22,6 +22,15 @@ export interface CommandNode {
   readonly builtinFlags: readonly FlagDescriptor[];
   readonly constraints: readonly FlagConstraint[];
   readonly inheritGlobalFlags: boolean;
+}
+
+export interface MutableCommandNode extends Mutable<
+  Omit<CommandNode, "parent" | "children" | "aliasIndex" | "defaultChild">
+> {
+  readonly parent?: MutableCommandNode;
+  readonly children: Map<string, MutableCommandNode>;
+  readonly aliasIndex: Map<string, MutableCommandNode>;
+  defaultChild?: MutableCommandNode;
 }
 
 export interface CommandTree {
@@ -60,11 +69,11 @@ export function getCommandFlags(
   node: CommandNode,
   options: GetCommandFlagsOptions = {},
 ): readonly FlagDescriptor[] {
-  const localNames = new Set(node.localFlags.map((f) => f.name));
+  const localNames = new Set(node.localFlags.map((flag) => flag.name));
 
   return [
     ...(node.inheritGlobalFlags
-      ? model.globalFlags.filter((f) => !localNames.has(f.name))
+      ? model.globalFlags.filter((flag) => !localNames.has(flag.name))
       : []),
     ...node.localFlags,
     ...(options.includeBuiltins ? node.builtinFlags : []),
@@ -87,21 +96,6 @@ export type CommandMatch = {
       readonly parentPath: readonly string[];
     }
 );
-
-type ArgvScanFn = (
-  args: readonly string[],
-  onPositional: ScanCallback,
-  startIndex?: number,
-) => ScanResult;
-
-interface MutableCommandNode extends Mutable<
-  Omit<CommandNode, "parent" | "children" | "aliasIndex" | "defaultChild">
-> {
-  readonly parent?: MutableCommandNode;
-  readonly children: Map<string, MutableCommandNode>;
-  readonly aliasIndex: Map<string, MutableCommandNode>;
-  defaultChild?: MutableCommandNode;
-}
 
 const createNode = (
   name: string,
@@ -137,20 +131,17 @@ function isVisibleNode(node: CommandNode): boolean {
 export class CommandTreeBuilder implements CommandTree {
   readonly #root: MutableCommandNode = createNode("", []);
 
-  public get root(): CommandNode {
+  public get root(): MutableCommandNode {
     return this.#root;
   }
 
-  #ensurePath(
-    segments: readonly string[],
-    checkAliasConflict: boolean,
-  ): MutableCommandNode {
+  #ensurePath(segments: readonly string[]): MutableCommandNode {
     let current = this.#root;
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
       let child = current.children.get(seg);
       if (!child) {
-        if (checkAliasConflict && current.aliasIndex.has(seg)) {
+        if (current.aliasIndex.has(seg)) {
           throw new InvalidSchemaError(
             `command "${segments.slice(0, i + 1).join(" ")}" conflicts with an existing alias`,
           );
@@ -164,10 +155,10 @@ export class CommandTreeBuilder implements CommandTree {
     return current;
   }
 
-  public register(cmd: Command): CommandNode {
+  public register(cmd: Command): MutableCommandNode {
     const rawName = cmd.name.trim();
     const segments = rawName ? rawName.split(/\s+/) : [];
-    const current = this.#ensurePath(segments, true);
+    const current = this.#ensurePath(segments);
     const targetLabel =
       segments.length === 0
         ? "root command"
@@ -193,9 +184,7 @@ export class CommandTreeBuilder implements CommandTree {
         const parts = alias.split(/\s+/);
         const leaf = parts.at(-1)!;
         const host =
-          parts.length > 1
-            ? this.#ensurePath(parts.slice(0, -1), true)
-            : defaultHost;
+          parts.length > 1 ? this.#ensurePath(parts.slice(0, -1)) : defaultHost;
 
         if (host.children.has(leaf) || host.aliasIndex.has(leaf)) {
           throw new InvalidSchemaError(`alias "${alias}" already exists`);
@@ -206,24 +195,6 @@ export class CommandTreeBuilder implements CommandTree {
     }
 
     return current;
-  }
-
-  public setDefaultChild(parent: CommandNode, child: CommandNode): void {
-    (parent as MutableCommandNode).defaultChild = child as MutableCommandNode;
-  }
-
-  public attachCompiled(
-    node: CommandNode,
-    compiled: Pick<
-      CommandNode,
-      | "args"
-      | "localFlags"
-      | "builtinFlags"
-      | "constraints"
-      | "inheritGlobalFlags"
-    >,
-  ): void {
-    Object.assign(node as MutableCommandNode, compiled);
   }
 
   public findNode(path: readonly string[]): CommandNode | undefined {
@@ -240,13 +211,16 @@ export class CommandTreeBuilder implements CommandTree {
   }
 
   public findDeepestParentPath(path: readonly string[]): readonly string[] {
+    let current: CommandNode = this.#root;
     let parentPath: readonly string[] = [];
-    for (let i = 1; i < path.length; i++) {
-      const matched = this.findNode(path.slice(0, i));
-      if (!matched) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const seg = path[i];
+      const next = current.children.get(seg) ?? current.aliasIndex.get(seg);
+      if (!next) {
         break;
       }
-      parentPath = matched.fullPath;
+      current = next;
+      parentPath = current.fullPath;
     }
 
     return parentPath;
@@ -262,9 +236,9 @@ export class CommandTreeBuilder implements CommandTree {
     return [...node.children.values()].filter(isVisibleNode);
   }
 
-  public walkNodes(): readonly CommandNode[] {
-    const result: CommandNode[] = [];
-    function visit(node: CommandNode): void {
+  public walkNodes(): readonly MutableCommandNode[] {
+    const result: MutableCommandNode[] = [];
+    function visit(node: MutableCommandNode): void {
       result.push(node);
       for (const child of node.children.values()) {
         visit(child);
@@ -279,14 +253,14 @@ export class CommandTreeBuilder implements CommandTree {
     readonly command: Command;
   })[] {
     return this.walkNodes().filter(
-      (node): node is CommandNode & { readonly command: Command } =>
+      (node): node is MutableCommandNode & { readonly command: Command } =>
         node.command !== undefined,
     );
   }
 
   public resolveArgv(
     argv: readonly string[],
-    getScan: (node: CommandNode) => ArgvScanFn,
+    getParser: (node: CommandNode) => ArgvParser,
   ): CommandMatch {
     let current: CommandNode = this.#root;
     const calledTokens: string[] = [];
@@ -295,30 +269,23 @@ export class CommandTreeBuilder implements CommandTree {
     let finalStoppedAt = argv.length;
 
     while (startIndex < argv.length) {
-      let matched = false;
-      const { stoppedAt } = getScan(current)(
-        argv,
-        (token, index) => {
-          const nextNode =
-            current.children.get(token) ?? current.aliasIndex.get(token);
-          if (!nextNode) {
-            return false;
-          }
-          current = nextNode;
-          calledTokens.push(token);
-          matchedIndices.add(index);
-          startIndex = index + 1;
-          matched = true;
-
-          return false;
-        },
-        startIndex,
-      );
-      if (!matched) {
-        finalStoppedAt = stoppedAt;
+      const next = getParser(current).nextPositional(argv, startIndex);
+      if (next.token === undefined) {
+        finalStoppedAt = next.stoppedAt;
 
         break;
       }
+      const nextNode =
+        current.children.get(next.token) ?? current.aliasIndex.get(next.token);
+      if (!nextNode) {
+        finalStoppedAt = next.stoppedAt;
+
+        break;
+      }
+      current = nextNode;
+      calledTokens.push(next.token);
+      matchedIndices.add(next.index);
+      startIndex = next.index + 1;
     }
 
     const remainingArgv =

@@ -1,13 +1,10 @@
 import { InvalidSchemaError, ValidationError } from "./errors";
-import {
-  INVALID_BOOL_MSG,
-  INVALID_COUNTER_MSG,
-  parseBooleanLiteral,
-  parseCounterLiteral,
-} from "./parser";
 import { findClosest } from "./suggest";
 import type { IsAny } from "./utils";
 import { plural } from "./utils";
+
+export const INVALID_BOOL_MSG = "expected a boolean ('true' or 'false')";
+export const INVALID_COUNTER_MSG = "expected a non-negative integer or boolean";
 
 export interface DefaultValueFunction<T> {
   (): T;
@@ -29,6 +26,9 @@ export type StrictOptions<T, Allowed> = T extends object
 
 export type UnwrapDefault<D> = D extends () => infer R ? R : D;
 
+type InferValidateOutput<T> =
+  T extends StandardSchemaV1<any, infer U> ? U : never;
+
 type InferStandardSchemaOutput<T extends StandardSchemaV1<any, any>> =
   T["~standard"] extends {
     readonly types?: { readonly output: infer Output } | undefined;
@@ -36,13 +36,9 @@ type InferStandardSchemaOutput<T extends StandardSchemaV1<any, any>> =
     ? IsAny<Output> extends true
       ? any
       : unknown extends Output
-        ? T extends StandardSchemaV1<any, infer U>
-          ? U
-          : Output
+        ? InferValidateOutput<T>
         : Output
-    : T extends StandardSchemaV1<any, infer U>
-      ? U
-      : never;
+    : InferValidateOutput<T>;
 
 export type InferSingleType<T> =
   T extends StandardSchemaV1<any, any>
@@ -110,21 +106,71 @@ interface TypeDescriptor {
   readonly toJsonSchema: () => Record<string, unknown>;
 }
 
+export interface ArrayConstraintOptions {
+  readonly unique?: boolean;
+  readonly minItems?: number;
+  readonly maxItems?: number;
+}
+
+export interface ConvertArrayOptions {
+  readonly strict?: boolean;
+  readonly delimiter?: string;
+  readonly constraints?: ArrayConstraintOptions;
+}
+
+export interface NumericSchemaOptions {
+  readonly min?: number;
+  readonly max?: number;
+  readonly display?: string;
+}
+
+export interface StringSchemaOptions {
+  readonly trim?: boolean;
+  readonly nonEmpty?: boolean;
+  readonly minLength?: number;
+  readonly maxLength?: number;
+  readonly pattern?: RegExp;
+  readonly display?: string;
+}
+
 export const isStandardSchema = (
   value: unknown,
 ): value is StandardSchemaV1<any, any> =>
   typeof value === "object" && value !== null && "~standard" in value;
 
-const parseNumber = (raw: string): number =>
-  raw.trim() === "" ? Number.NaN : Number(raw);
+export function parseBooleanLiteral(raw: string): boolean | undefined {
+  if (raw === "true" || raw === "1") {
+    return true;
+  }
+  if (raw === "false" || raw === "0") {
+    return false;
+  }
+  const lower = raw.toLowerCase();
+
+  return lower === "true" ? true : lower === "false" ? false : undefined;
+}
+
+export function parseCounterLiteral(raw: string): number | boolean | undefined {
+  const trimmed = raw.trim();
+  if (trimmed !== "") {
+    const num = Number(trimmed);
+    if (Number.isInteger(num) && num >= 0) {
+      return num;
+    }
+  }
+
+  return parseBooleanLiteral(trimmed);
+}
+
+const coerceNumber = (raw: unknown): number =>
+  typeof raw === "number"
+    ? raw
+    : typeof raw === "string" && raw.trim() !== ""
+      ? Number(raw)
+      : Number.NaN;
 
 const convertNumber: TypeConverter = (raw, target) => {
-  const num =
-    typeof raw === "number"
-      ? raw
-      : typeof raw === "string"
-        ? parseNumber(raw)
-        : Number.NaN;
+  const num = coerceNumber(raw);
   if (!Number.isFinite(num)) {
     throw new ValidationError(target, raw, [
       { message: "expected a valid number" },
@@ -165,9 +211,11 @@ export function convertCounter(raw: unknown, target: string): number {
   throw new ValidationError(target, raw, [{ message: INVALID_COUNTER_MSG }]);
 }
 
-const stringJsonSchema = (): Record<string, unknown> => ({ type: "string" });
+export const stringJsonSchema = (): Record<string, unknown> => ({
+  type: "string",
+});
 
-function readStandardJsonSchema(
+export function readStandardJsonSchema(
   schema: StandardSchemaV1<any, any>,
 ): Record<string, unknown> {
   const input = schema["~standard"].jsonSchema?.input;
@@ -182,6 +230,59 @@ function readStandardJsonSchema(
     return stringJsonSchema();
   }
 }
+
+export function extractStringEnum(
+  jsonSchema: Readonly<Record<string, unknown>>,
+): readonly string[] | undefined {
+  const source =
+    jsonSchema.enum === undefined
+      ? typeof jsonSchema.items === "object" && jsonSchema.items !== null
+        ? (jsonSchema.items as Readonly<Record<string, unknown>>)
+        : jsonSchema
+      : jsonSchema;
+
+  if (
+    !Array.isArray(source.enum) ||
+    source.enum.length === 0 ||
+    !source.enum.every((item): item is string => typeof item === "string")
+  ) {
+    return undefined;
+  }
+
+  return source.enum;
+}
+
+export function validateArraySchemaOptions(
+  label: string,
+  isArray: boolean,
+  { unique, minItems, maxItems }: ArrayConstraintOptions,
+): void {
+  if (!unique && minItems === undefined && maxItems === undefined) {
+    return;
+  }
+  if (!isArray) {
+    throw new InvalidSchemaError(
+      `${label} array constraints (unique, minItems, maxItems) can only be used with array flags or variadic arguments.`,
+    );
+  }
+  if (
+    (minItems !== undefined && minItems < 0) ||
+    (maxItems !== undefined && maxItems < 0) ||
+    (minItems !== undefined && maxItems !== undefined && minItems > maxItems)
+  ) {
+    throw new InvalidSchemaError(`${label} has invalid item count bounds.`);
+  }
+}
+
+export const withArrayJsonSchema = (
+  schema: Record<string, unknown>,
+  { unique, minItems, maxItems }: ArrayConstraintOptions,
+): Record<string, unknown> => ({
+  ...schema,
+  ...(unique ? { uniqueItems: true } : {}),
+  ...(minItems === undefined ? {} : { minItems }),
+  ...(maxItems === undefined ? {} : { maxItems }),
+});
 
 const createSchemaConverter =
   (schema: StandardSchemaV1<any, any>): TypeConverter =>
@@ -257,19 +358,14 @@ function describeSingle(type: SingleType): TypeDescriptor {
         : "value";
 
   if (isStandardSchema(type)) {
-    return "~kind" in type && type["~kind"] === "counter"
-      ? {
-          kind: "counter",
-          display,
-          convert: createSchemaConverter(type),
-          toJsonSchema: () => readStandardJsonSchema(type),
-        }
-      : {
-          kind: "single",
-          display,
-          convert: createSchemaConverter(type),
-          toJsonSchema: () => readStandardJsonSchema(type),
-        };
+    const isCounter = "~kind" in type && type["~kind"] === "counter";
+
+    return {
+      kind: isCounter ? "counter" : "single",
+      display,
+      convert: isCounter ? convertCounter : createSchemaConverter(type),
+      toJsonSchema: () => readStandardJsonSchema(type),
+    };
   }
 
   return {
@@ -301,232 +397,6 @@ export function describeType(
     toJsonSchema: () => ({ type: "array", items: single.toJsonSchema() }),
   };
 }
-
-const fail = (
-  message: string,
-): { readonly issues: readonly [StandardSchemaV1Issue] } => ({
-  issues: [{ message }],
-});
-
-const createSchema = <T>(
-  display: string,
-  jsonSchema: Readonly<Record<string, unknown>>,
-  validate: (raw: unknown) => StandardSchemaV1Result<T>,
-): ClercSchema<T> => ({
-  display,
-  "~standard": {
-    version: 1,
-    vendor: "clerc",
-    validate,
-    jsonSchema: { input: () => ({ ...jsonSchema }) },
-  },
-});
-
-const Counter: CounterSchema = {
-  ...createSchema<number>("count", { type: "integer", minimum: 0 }, (raw) => {
-    const num =
-      typeof raw === "number"
-        ? raw
-        : typeof raw === "string"
-          ? parseNumber(raw)
-          : Number.NaN;
-
-    return Number.isInteger(num) && num >= 0
-      ? { value: num }
-      : fail("expected a non-negative integer");
-  }),
-  "~kind": "counter",
-};
-
-function Enum<const T extends string>(...values: readonly T[]): ClercSchema<T> {
-  if (values.length === 0) {
-    throw new InvalidSchemaError("Types.Enum requires at least one value.");
-  }
-
-  return createSchema<T>(
-    values.join("|"),
-    { type: "string", enum: [...values] },
-    (raw) =>
-      typeof raw === "string" && values.includes(raw as T)
-        ? { value: raw as T }
-        : fail(`expected one of: ${values.map((v) => `'${v}'`).join(", ")}`),
-  );
-}
-
-export interface NumericSchemaOptions {
-  readonly min?: number;
-  readonly max?: number;
-  readonly display?: string;
-}
-
-export interface StringSchemaOptions {
-  readonly trim?: boolean;
-  readonly nonEmpty?: boolean;
-  readonly minLength?: number;
-  readonly maxLength?: number;
-  readonly pattern?: RegExp;
-  readonly display?: string;
-}
-
-function createNumericSchema(
-  kind: "integer" | "number",
-  options: NumericSchemaOptions = {},
-): ClercSchema<number> {
-  const { min, max, display } = options;
-  if (min !== undefined && max !== undefined && min > max) {
-    throw new InvalidSchemaError(
-      `Types.${kind === "integer" ? "Integer" : "Number"} invalid bounds: min (${min}) must be <= max (${max}).`,
-    );
-  }
-
-  const noun = kind === "integer" ? "an integer" : "a number";
-  const label =
-    display ??
-    (min !== undefined && max !== undefined
-      ? `${min}..${max}`
-      : min === undefined
-        ? max === undefined
-          ? kind
-          : `<=${max}`
-        : `>=${min}`);
-
-  return createSchema<number>(
-    label,
-    {
-      type: kind,
-      ...(min !== undefined && { minimum: min }),
-      ...(max !== undefined && { maximum: max }),
-    },
-    (raw) => {
-      const num =
-        typeof raw === "number"
-          ? raw
-          : typeof raw === "string"
-            ? parseNumber(raw)
-            : Number.NaN;
-      if (kind === "integer" ? !Number.isInteger(num) : !Number.isFinite(num)) {
-        return fail(`expected ${noun}`);
-      }
-      if (min !== undefined && num < min) {
-        return fail(
-          max === undefined
-            ? `expected ${noun} >= ${min}`
-            : `expected ${noun} between ${min} and ${max}`,
-        );
-      }
-      if (max !== undefined && num > max) {
-        return fail(
-          min === undefined
-            ? `expected ${noun} <= ${max}`
-            : `expected ${noun} between ${min} and ${max}`,
-        );
-      }
-
-      return { value: num };
-    },
-  );
-}
-
-function StringType(options: StringSchemaOptions = {}): ClercSchema<string> {
-  const {
-    trim = false,
-    nonEmpty = false,
-    pattern,
-    display,
-    maxLength,
-  } = options;
-  const minLength =
-    options.minLength === undefined
-      ? nonEmpty
-        ? 1
-        : undefined
-      : Math.max(options.minLength, nonEmpty ? 1 : 0);
-
-  if (
-    minLength !== undefined &&
-    maxLength !== undefined &&
-    minLength > maxLength
-  ) {
-    throw new InvalidSchemaError(
-      `Types.String invalid length bounds: minLength (${minLength}) must be <= maxLength (${maxLength}).`,
-    );
-  }
-
-  return createSchema<string>(
-    display ?? "string",
-    {
-      type: "string",
-      ...(minLength !== undefined && { minLength }),
-      ...(maxLength !== undefined && { maxLength }),
-      ...(pattern !== undefined && { pattern: pattern.source }),
-    },
-    (raw) => {
-      if (typeof raw !== "string") {
-        return fail("expected a string");
-      }
-      const value = trim ? raw.trim() : raw;
-      if (nonEmpty && value.length === 0) {
-        return fail("expected a non-empty string");
-      }
-      if (minLength !== undefined && value.length < minLength) {
-        return fail(
-          `expected a string with at least ${minLength} ${plural(minLength, "character")}`,
-        );
-      }
-      if (maxLength !== undefined && value.length > maxLength) {
-        return fail(
-          `expected a string with at most ${maxLength} ${plural(maxLength, "character")}`,
-        );
-      }
-      if (pattern !== undefined) {
-        pattern.lastIndex = 0;
-        if (!pattern.test(value)) {
-          return fail(`expected value matching ${pattern}`);
-        }
-      }
-
-      return { value };
-    },
-  );
-}
-
-export interface ArrayConstraintOptions {
-  readonly unique?: boolean;
-  readonly minItems?: number;
-  readonly maxItems?: number;
-}
-
-export function validateArraySchemaOptions(
-  label: string,
-  isArray: boolean,
-  { unique, minItems, maxItems }: ArrayConstraintOptions,
-): void {
-  if (!unique && minItems === undefined && maxItems === undefined) {
-    return;
-  }
-  if (!isArray) {
-    throw new InvalidSchemaError(
-      `${label} array constraints (unique, minItems, maxItems) can only be used with array flags or variadic arguments.`,
-    );
-  }
-  if (
-    (minItems !== undefined && minItems < 0) ||
-    (maxItems !== undefined && maxItems < 0) ||
-    (minItems !== undefined && maxItems !== undefined && minItems > maxItems)
-  ) {
-    throw new InvalidSchemaError(`${label} has invalid item count bounds.`);
-  }
-}
-
-export const withArrayJsonSchema = (
-  schema: Record<string, unknown>,
-  { unique, minItems, maxItems }: ArrayConstraintOptions,
-): Record<string, unknown> => ({
-  ...schema,
-  ...(unique ? { uniqueItems: true } : {}),
-  ...(minItems === undefined ? {} : { minItems }),
-  ...(maxItems === undefined ? {} : { maxItems }),
-});
 
 function validateArrayConstraints(
   target: string,
@@ -587,6 +457,202 @@ export async function convertItemList(
   }
 
   return converted;
+}
+
+export async function convertArrayValue(
+  convert: TypeConverter | undefined,
+  target: string,
+  value: unknown,
+  options: ConvertArrayOptions = {},
+): Promise<unknown[]> {
+  const { strict = false, delimiter = ",", constraints } = options;
+  if (Array.isArray(value)) {
+    return convertItemList(convert, target, value, constraints);
+  }
+  if (!strict && typeof value === "string") {
+    const items =
+      value.trim() === "" ? [] : value.split(delimiter).map((s) => s.trim());
+
+    return convertItemList(convert, target, items, constraints);
+  }
+
+  throw new ValidationError(target, value, [
+    {
+      message: strict ? "expected an array" : "expected an array or string",
+    },
+  ]);
+}
+
+const fail = (
+  message: string,
+): { readonly issues: readonly [StandardSchemaV1Issue] } => ({
+  issues: [{ message }],
+});
+
+const createSchema = <T>(
+  display: string,
+  jsonSchema: Readonly<Record<string, unknown>>,
+  validate: (raw: unknown) => StandardSchemaV1Result<T>,
+): ClercSchema<T> => ({
+  display,
+  "~standard": {
+    version: 1,
+    vendor: "clerc",
+    validate,
+    jsonSchema: { input: () => ({ ...jsonSchema }) },
+  },
+});
+
+const Counter: CounterSchema = {
+  ...createSchema<number>("count", { type: "integer", minimum: 0 }, (raw) => {
+    const num = coerceNumber(raw);
+
+    return Number.isInteger(num) && num >= 0
+      ? { value: num }
+      : fail("expected a non-negative integer");
+  }),
+  "~kind": "counter",
+};
+
+function Enum<const T extends string>(...values: readonly T[]): ClercSchema<T> {
+  if (values.length === 0) {
+    throw new InvalidSchemaError("Types.Enum requires at least one value.");
+  }
+
+  return createSchema<T>(
+    values.join("|"),
+    { type: "string", enum: [...values] },
+    (raw) =>
+      typeof raw === "string" && values.includes(raw as T)
+        ? { value: raw as T }
+        : fail(`expected one of: ${values.map((v) => `'${v}'`).join(", ")}`),
+  );
+}
+
+function formatNumericLabel(
+  kind: "integer" | "number",
+  min?: number,
+  max?: number,
+): string {
+  if (min !== undefined && max !== undefined) {
+    return `${min}..${max}`;
+  }
+  if (min !== undefined) {
+    return `>=${min}`;
+  }
+  if (max !== undefined) {
+    return `<=${max}`;
+  }
+
+  return kind;
+}
+
+function createNumericSchema(
+  kind: "integer" | "number",
+  options: NumericSchemaOptions = {},
+): ClercSchema<number> {
+  const { min, max, display } = options;
+  if (min !== undefined && max !== undefined && min > max) {
+    throw new InvalidSchemaError(
+      `Types.${kind === "integer" ? "Integer" : "Number"} invalid bounds: min (${min}) must be <= max (${max}).`,
+    );
+  }
+
+  const noun = kind === "integer" ? "an integer" : "a number";
+
+  return createSchema<number>(
+    display ?? formatNumericLabel(kind, min, max),
+    {
+      type: kind,
+      ...(min !== undefined && { minimum: min }),
+      ...(max !== undefined && { maximum: max }),
+    },
+    (raw) => {
+      const num = coerceNumber(raw);
+      if (kind === "integer" ? !Number.isInteger(num) : !Number.isFinite(num)) {
+        return fail(`expected ${noun}`);
+      }
+      if (min !== undefined && num < min) {
+        return fail(
+          max === undefined
+            ? `expected ${noun} >= ${min}`
+            : `expected ${noun} between ${min} and ${max}`,
+        );
+      }
+      if (max !== undefined && num > max) {
+        return fail(
+          min === undefined
+            ? `expected ${noun} <= ${max}`
+            : `expected ${noun} between ${min} and ${max}`,
+        );
+      }
+
+      return { value: num };
+    },
+  );
+}
+
+function StringType(options: StringSchemaOptions = {}): ClercSchema<string> {
+  const {
+    trim = false,
+    nonEmpty = false,
+    pattern,
+    display,
+    maxLength,
+  } = options;
+  let minLength = options.minLength;
+  if (minLength !== undefined) {
+    minLength = Math.max(minLength, nonEmpty ? 1 : 0);
+  } else if (nonEmpty) {
+    minLength = 1;
+  }
+
+  if (
+    minLength !== undefined &&
+    maxLength !== undefined &&
+    minLength > maxLength
+  ) {
+    throw new InvalidSchemaError(
+      `Types.String invalid length bounds: minLength (${minLength}) must be <= maxLength (${maxLength}).`,
+    );
+  }
+
+  return createSchema<string>(
+    display ?? "string",
+    {
+      type: "string",
+      ...(minLength !== undefined && { minLength }),
+      ...(maxLength !== undefined && { maxLength }),
+      ...(pattern !== undefined && { pattern: pattern.source }),
+    },
+    (raw) => {
+      if (typeof raw !== "string") {
+        return fail("expected a string");
+      }
+      const value = trim ? raw.trim() : raw;
+      if (nonEmpty && value.length === 0) {
+        return fail("expected a non-empty string");
+      }
+      if (minLength !== undefined && value.length < minLength) {
+        return fail(
+          `expected a string with at least ${minLength} ${plural(minLength, "character")}`,
+        );
+      }
+      if (maxLength !== undefined && value.length > maxLength) {
+        return fail(
+          `expected a string with at most ${maxLength} ${plural(maxLength, "character")}`,
+        );
+      }
+      if (pattern !== undefined) {
+        pattern.lastIndex = 0;
+        if (!pattern.test(value)) {
+          return fail(`expected value matching ${pattern}`);
+        }
+      }
+
+      return { value };
+    },
+  );
 }
 
 export const Types = {

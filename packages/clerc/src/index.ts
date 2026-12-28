@@ -8,6 +8,7 @@ export {
   createMemoryTerminal,
   createTerminal,
   createTerminalStream,
+  detectCI,
   detectColor,
   detectUnicode,
 } from "@clerc/terminal";
@@ -50,6 +51,7 @@ export type {
   Cli,
   CliOptions,
   CliWithDefaultOptions,
+  HelpOptions,
   SingleCommandCliOptions,
 } from "./cli";
 export { cli } from "./cli";
@@ -66,13 +68,28 @@ export type {
   GetCommandFlagsOptions,
 } from "./command-tree";
 export { getCommandFlags } from "./command-tree";
+export type {
+  CompleteFileOptions,
+  CompleteListOptions,
+  CompletionCandidate,
+  CompletionContext,
+  CompletionHandler,
+  CompletionItem,
+  CompletionOption,
+  CompletionResult,
+  CompletionSpec,
+  DirCompletionSpec,
+  FileCompletionSpec,
+  ListCompletionSpec,
+} from "./complete";
 export { Complete } from "./complete";
+export type { FormatDiagnosticOptions } from "./diagnostic";
+export { formatDiagnostic } from "./diagnostic";
 export type {
   BuiltinErrorCode,
   ClercErrorCode,
   ClercErrorOptions,
   ConstraintErrorOptions,
-  FormatDiagnosticOptions,
   ValidationIssue,
 } from "./errors";
 export {
@@ -87,7 +104,6 @@ export {
   UnknownCommandError,
   UnknownFlagError,
   ValidationError,
-  formatDiagnostic,
 } from "./errors";
 export type {
   ConstraintBranch,
@@ -107,7 +123,9 @@ export type {
   InferFlagsInput,
 } from "./flags";
 export { atLeastOne, exclusive, oneOf, together } from "./flags";
+export { toArgv } from "./format-argv";
 export type {
+  BuildHelpDocumentOptions,
   HelpArgumentItem,
   HelpCommandGroup,
   HelpCommandItem,
@@ -132,37 +150,29 @@ export {
   renderHelpDocument,
 } from "./help/renderer";
 export type {
+  EffectiveFlags,
   InferMiddlewareFlags,
   InferMiddlewareState,
   InferMiddlewaresFlags,
   InferMiddlewaresState,
   Middleware,
+  MiddlewareContext,
   MiddlewareFn,
   MiddlewareNext,
   MiddlewareOptions,
+  ResolveContext,
+  ResolveFn,
+  ResolveResult,
+  ResolveValidationResult,
 } from "./middleware";
 export { middleware } from "./middleware";
 export type {
-  ArgvFlagSpec,
-  ArgvFormatInput,
-  ArgvParseResult,
-  ArgvParser,
-  ArgvParserOptions,
-  FlagValues,
-  InvalidFlagValue,
-  ScanCallback,
-  ScanResult,
   StopParsingOption,
   StopParsingPredicate,
   StopParsingToken,
   StopParsingTokenKind,
 } from "./parser";
-export {
-  IMPLICIT_FLAG_VALUE,
-  createArgvParser,
-  parseBooleanLiteral,
-  toArgv,
-} from "./parser";
+export { IMPLICIT_FLAG_VALUE } from "./parser";
 export type {
   ArrayConstraintOptions,
   ClercSchema,
@@ -176,7 +186,7 @@ export type {
   StringSchemaOptions,
   TypeFunction,
 } from "./schema";
-export { Types, isStandardSchema } from "./schema";
+export { Types } from "./schema";
 export type {
   CliContext,
   CliMeta,
@@ -185,28 +195,13 @@ export type {
   CommandCustomMeta,
   CommandHandler,
   CommandMeta,
-  CompleteFileOptions,
-  CompleteListOptions,
-  CompletionCandidate,
-  CompletionContext,
-  CompletionHandler,
-  CompletionItem,
-  CompletionOption,
-  CompletionResult,
-  CompletionSpec,
   CustomState,
   ErrorHandler,
   ExampleInput,
   GroupDefinition,
   HelpHelper,
-  HelpOptions,
   InvokeInput,
-  MiddlewareContext,
   RawParseContext,
-  ResolveContext,
-  ResolveFn,
-  ResolveResult,
-  ResolveValidationResult,
   RunOptions,
   RunResult,
   State,

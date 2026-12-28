@@ -1,3 +1,4 @@
+import { wrapText } from "@clerc/ui";
 import stringWidth from "fast-string-width";
 
 interface StructuredCell {
@@ -17,48 +18,8 @@ interface TwoColumnOptions {
 
 export const MAX_READABLE_WIDTH = 120;
 
-export function wrapLine(text: string, maxWidth: number): string[] {
-  if (maxWidth <= 0 || stringWidth(text) <= maxWidth) {
-    return [text];
-  }
-
-  const lines: string[] = [];
-  let current = "";
-  let currentWidth = 0;
-
-  for (const token of text.split(/(\s+)/)) {
-    if (token === "") {
-      continue;
-    }
-    const isWhitespace = /^\s+$/.test(token);
-    if (currentWidth === 0 && isWhitespace) {
-      continue;
-    }
-
-    const tokenWidth = stringWidth(token);
-    if (currentWidth > 0 && currentWidth + tokenWidth > maxWidth) {
-      lines.push(current.trimEnd());
-      current = isWhitespace ? "" : token;
-      currentWidth = isWhitespace ? 0 : tokenWidth;
-    } else {
-      current += token;
-      currentWidth += tokenWidth;
-    }
-  }
-
-  if (current.trimEnd().length > 0 || lines.length === 0) {
-    lines.push(current.trimEnd());
-  }
-
-  return lines;
-}
-
 function wrapStructuredCell(cell: StructuredCell, maxWidth: number): string[] {
-  const lines = cell.text
-    ? cell.text
-        .split("\n")
-        .flatMap((paragraph) => wrapLine(paragraph, maxWidth))
-    : [];
+  const lines = cell.text ? wrapText(cell.text, maxWidth) : [];
   const tags = cell.tags?.filter((t) => t.length > 0) ?? [];
 
   if (tags.length === 0) {

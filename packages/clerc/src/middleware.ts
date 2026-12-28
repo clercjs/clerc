@@ -1,17 +1,80 @@
+import type { ArgDescriptor } from "./args";
 import type { CheckInput } from "./check";
+import type { Command } from "./command";
+import type { CommandNode } from "./command-tree";
+import type { ValidationError } from "./errors";
 import { InvalidSchemaError } from "./errors";
 import type {
+  FlagDescriptor,
   FlagsInput,
   InferFlagsInput,
   MergeFlagsTypes,
   ValidateFlagsInput,
 } from "./flags";
-import type { ErrorHandler, MiddlewareContext, ResolveFn } from "./types";
+import type { BaseContext, ErrorHandler, State } from "./types";
 import type { Prettify } from "./utils";
 
-export const MIDDLEWARE_NODE: unique symbol = Symbol.for("clerc.middleware");
+declare const MIDDLEWARE_PHANTOM: unique symbol;
 
 export type MiddlewareNext = () => Promise<void>;
+
+export interface MiddlewareContext<
+  TFlags = Record<string, any>,
+  TState extends Record<string, any> = {},
+> extends BaseContext {
+  readonly command: Command;
+  readonly calledAs: string;
+  readonly args: Record<string, any>;
+  readonly flags: TFlags;
+  readonly state: State<TState>;
+}
+
+export type ResolveValidationResult =
+  | { readonly ok: true; readonly value: unknown }
+  | {
+      readonly ok: false;
+      readonly message: string;
+      readonly error: ValidationError;
+    };
+
+export interface ResolveContext<TFlags = Record<string, any>> extends Pick<
+  BaseContext,
+  "model" | "terminal" | "log" | "exit" | "commandPath" | "raw"
+> {
+  readonly node: CommandNode;
+  readonly command: Command;
+  readonly flags: Partial<TFlags> & Record<string, any>;
+  readonly args: Record<string, any>;
+  readonly provided: {
+    readonly flags: ReadonlySet<string>;
+    readonly args: ReadonlySet<string>;
+  };
+  readonly descriptors: {
+    readonly flags: readonly FlagDescriptor[];
+    readonly args: readonly ArgDescriptor[];
+  };
+  readonly missing: {
+    readonly flags: readonly FlagDescriptor[];
+    readonly args: readonly ArgDescriptor[];
+  };
+  readonly validateFlag: (
+    name: string,
+    value: unknown,
+  ) => Promise<ResolveValidationResult>;
+  readonly validateArg: (
+    name: string,
+    value: unknown,
+  ) => Promise<ResolveValidationResult>;
+}
+
+export interface ResolveResult {
+  readonly flags?: Readonly<Record<string, unknown>>;
+  readonly args?: Readonly<Record<string, unknown>>;
+}
+
+export type ResolveFn<TFlags = Record<string, any>> = (
+  ctx: ResolveContext<TFlags>,
+) => ResolveResult | void | Promise<ResolveResult | void>;
 
 export type MiddlewareFn<
   TFlags = {},
@@ -25,16 +88,14 @@ export interface Middleware<
   TFlags = {},
   TState extends Record<string, any> = {},
 > {
-  readonly [MIDDLEWARE_NODE]: true;
-  readonly "use"?: readonly Middleware<any, any>[];
-  readonly "flags"?: FlagsInput;
-  readonly "resolve"?: ResolveFn<any>;
-  readonly "check"?: CheckInput<any, any>;
-  readonly "onError"?: ErrorHandler<any, any>;
-  readonly "setup"?: (ctx: MiddlewareContext<any, any>) => unknown;
-  readonly "run"?: MiddlewareFn<any, any>;
-  readonly "~flags"?: TFlags;
-  readonly "~state"?: TState;
+  readonly use?: readonly Middleware<any, any>[];
+  readonly flags?: FlagsInput;
+  readonly resolve?: ResolveFn<any>;
+  readonly check?: CheckInput<any, any>;
+  readonly onError?: ErrorHandler<any, any>;
+  readonly setup?: (ctx: MiddlewareContext<any, any>) => unknown;
+  readonly run?: MiddlewareFn<any, any>;
+  readonly [MIDDLEWARE_PHANTOM]?: readonly [TFlags, TState];
 }
 
 export type InferMiddlewareFlags<M> =
@@ -66,8 +127,18 @@ export type InferMiddlewaresState<
   ? InferMiddlewaresState<Tail, Acc & InferMiddlewareState<Head>>
   : Prettify<Acc>;
 
+export type EffectiveFlags<
+  Use extends readonly Middleware<any, any>[],
+  F extends FlagsInput,
+> = MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<F>>;
+
 type NormalizeSetupState<R> =
   Awaited<R> extends Record<string, any> ? Awaited<R> : {};
+
+type MiddlewareState<
+  Use extends readonly Middleware<any, any>[],
+  SetupReturn,
+> = InferMiddlewaresState<Use> & NormalizeSetupState<NoInfer<SetupReturn>>;
 
 export interface MiddlewareOptions<
   Use extends readonly Middleware<any, any>[] = readonly [],
@@ -76,26 +147,24 @@ export interface MiddlewareOptions<
 > {
   readonly use?: Use;
   readonly flags?: ValidateFlagsInput<F>;
-  readonly resolve?: ResolveFn<
-    MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>
-  >;
+  readonly resolve?: ResolveFn<EffectiveFlags<Use, NoInfer<F>>>;
   readonly check?: CheckInput<
     Record<string, any>,
-    MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>
+    EffectiveFlags<Use, NoInfer<F>>
   >;
   readonly onError?: ErrorHandler<
-    MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>,
-    InferMiddlewaresState<Use> & NormalizeSetupState<NoInfer<SetupReturn>>
+    EffectiveFlags<Use, NoInfer<F>>,
+    MiddlewareState<Use, SetupReturn>
   >;
   readonly setup?: (
     ctx: MiddlewareContext<
-      MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>,
+      EffectiveFlags<Use, NoInfer<F>>,
       InferMiddlewaresState<Use>
     >,
   ) => SetupReturn;
   readonly run?: MiddlewareFn<
-    MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<NoInfer<F>>>,
-    InferMiddlewaresState<Use> & NormalizeSetupState<NoInfer<SetupReturn>>
+    EffectiveFlags<Use, NoInfer<F>>,
+    MiddlewareState<Use, SetupReturn>
   >;
 }
 
@@ -107,40 +176,27 @@ export function middleware<
 >(
   options: MiddlewareOptions<Use, F, SetupReturn>,
 ): Middleware<
-  MergeFlagsTypes<InferMiddlewaresFlags<Use>, InferFlagsInput<F>>,
+  EffectiveFlags<Use, F>,
   Prettify<InferMiddlewaresState<Use> & NormalizeSetupState<SetupReturn>>
 >;
 export function middleware(
   input: MiddlewareFn<any, any> | MiddlewareOptions<any, any, any>,
 ): Middleware<any, any> {
-  if (typeof input === "function") {
-    return {
-      [MIDDLEWARE_NODE]: true,
-      run: input,
-    };
-  }
-
-  return {
-    [MIDDLEWARE_NODE]: true,
-    use: input.use,
-    flags: input.flags as FlagsInput | undefined,
-    resolve: input.resolve,
-    check: input.check,
-    onError: input.onError,
-    setup: input.setup,
-    run: input.run,
-  };
+  return typeof input === "function"
+    ? { run: input }
+    : { ...input, flags: input.flags as FlagsInput | undefined };
 }
 
 export function expandMiddlewares(
   list: readonly Middleware<any, any>[],
-  seen = new Set<Middleware<any, any>>(),
-  out: Middleware<any, any>[] = [],
-  visiting = new Set<Middleware<any, any>>(),
 ): Middleware<any, any>[] {
-  for (const mw of list) {
+  const seen = new Set<Middleware<any, any>>();
+  const visiting = new Set<Middleware<any, any>>();
+  const out: Middleware<any, any>[] = [];
+
+  function visit(mw: Middleware<any, any>): void {
     if (seen.has(mw)) {
-      continue;
+      return;
     }
     if (visiting.has(mw)) {
       throw new InvalidSchemaError(
@@ -148,14 +204,18 @@ export function expandMiddlewares(
       );
     }
     visiting.add(mw);
-    if (mw.use && mw.use.length > 0) {
-      expandMiddlewares(mw.use, seen, out, visiting);
+    if (mw.use) {
+      for (const dep of mw.use) {
+        visit(dep);
+      }
     }
     visiting.delete(mw);
-    if (!seen.has(mw)) {
-      seen.add(mw);
-      out.push(mw);
-    }
+    seen.add(mw);
+    out.push(mw);
+  }
+
+  for (const mw of list) {
+    visit(mw);
   }
 
   return out;
