@@ -50,7 +50,15 @@ const serve = command("serve <env>", {
 | `together(flags)`                  | All flags in `flags` must be provided, or none at all. | Union of all-present and all-undefined (`false` for bools). |
 | `atLeastOne(flags)`                | At least one flag in `flags` must be provided.         | Standard inferred flag types.                               |
 
-Every combinator accepts an optional trailing `{ message, hints }` object to customize its error diagnostic.
+Chain `.message(text)` and `.hints(...hints)` on any combinator to customize its error diagnostic (both methods are immutable):
+
+```ts
+import { exclusive } from "clerc";
+
+const format = exclusive({ json: Boolean }, { yaml: Boolean })
+  .message("choose only one output format")
+  .hints("pass either '--json' or '--yaml'");
+```
 
 <CliPlayground demo="constraints/flagConstraints" />
 

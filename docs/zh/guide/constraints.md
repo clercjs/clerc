@@ -50,7 +50,15 @@ const serve = command("serve <env>", {
 | `together(flags)`                  | 组内选项必须同时提供，或全部不传。 | “全部存在”与“全部未传”的联合类型。       |
 | `atLeastOne(flags)`                | 组内至少需要提供一个选项。         | 常规选项推导类型。                       |
 
-所有组合子末尾都可附带可选的 `{ message, hints }` 对象，自定义报错文案与提示。
+所有组合子都支持不可变链式调用 `.message(text)` 与 `.hints(...hints)` 自定义报错文案与提示：
+
+```ts
+import { exclusive } from "clerc";
+
+const format = exclusive({ json: Boolean }, { yaml: Boolean })
+  .message("choose only one output format")
+  .hints("pass either '--json' or '--yaml'");
+```
 
 <CliPlayground demo="constraints/flagConstraints" />
 
