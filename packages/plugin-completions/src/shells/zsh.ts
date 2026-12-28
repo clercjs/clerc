@@ -1,10 +1,11 @@
 import { ShellCompDirective } from "../directives";
 import type { StaticCompletionSpec } from "../spec";
-import { emitPosixCore, emitPosixHelpers } from "./posix";
+import { emitBashZshCore, emitBashZshHelpers } from "./bash-zsh";
 import { sanitizeComment, shQuote } from "./utils";
 
 export function renderZshScript(spec: StaticCompletionSpec): string {
   const { name, bin, fn, hasDynamic } = spec;
+  const p = `__${fn}`;
   const entryFn = `_${fn}`;
   const commentName = sanitizeComment(name);
 
@@ -44,7 +45,10 @@ compdef ${entryFn} ${shQuote(name)}
 
 # zsh completion for ${commentName} -*- shell-script -*-
 
-${emitPosixHelpers(spec, true).join("\n")}
+${emitBashZshHelpers(spec, true)}
+
+${emitBashZshCore(spec, "zsh")}
+
 ${entryFn}() {
     setopt local_options NO_KSH_ARRAYS
     local shellCompDirectiveError=${ShellCompDirective.Error}
@@ -74,7 +78,9 @@ ${entryFn}() {
         cur="\${args_to_quote[-1]}"
     fi
 
-${emitPosixCore(spec, "zsh").join("\n")}${dynamicBlock}
+    local _use_dynamic=0 _is_inline=0 _inline_prefix="" _inline_rhs=""
+    local -a _result_items=()
+    ${p}_core${dynamicBlock}
     if (( (directive & shellCompDirectiveError) != 0 )); then
         return
     fi

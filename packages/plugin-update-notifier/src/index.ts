@@ -25,14 +25,11 @@ export interface UpdateNotifierOptions {
   readonly registryUrl?: string;
   readonly installCommand?: string;
   /**
-   * Maximum milliseconds to wait for the npm registry check.
-   *
-   * @default 1500
+   * Maximum ms to wait for the npm registry check. @default 1500
    */
   readonly timeoutMs?: number;
   /**
-   * Maximum milliseconds to wait after command execution finishes before
-   * skipping the update banner so fast commands are never blocked.
+   * Maximum ms to wait after command execution before skipping the banner.
    *
    * @default 250
    */
@@ -41,34 +38,17 @@ export interface UpdateNotifierOptions {
   readonly fetch?: typeof globalThis.fetch;
 }
 
-interface UpdateCache {
-  readonly lastCheck: number;
-  readonly latest?: string;
-}
-
-const DEFAULT_INTERVAL_MS = 1000 * 60 * 60 * 24;
-const DEFAULT_TIMEOUT_MS = 1500;
-const DEFAULT_POST_RUN_GRACE_MS = 250;
 const DEFAULT_REGISTRY_URL = "https://registry.npmjs.org";
 const SEMVER_RE =
-  /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+  /^v?(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<pre>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const NUMERIC_ID_RE = /^\d+$/;
-
-const isQuiet = (level: string): boolean =>
-  level === "error" || level === "silent";
-
-function isTruthyEnv(value: string | undefined): boolean {
-  const v = value?.trim().toLowerCase() ?? "";
-
-  return v !== "" && v !== "0" && v !== "false";
-}
+const FALSY_ENV_RE = /^(?:0|false)?$/i;
 
 function comparePrerelease(a: string, b: string): number {
   const aParts = a.split(".");
   const bParts = b.split(".");
   for (let i = 0; i < Math.min(aParts.length, bParts.length); i++) {
-    const ap = aParts[i];
-    const bp = bParts[i];
+    const [ap, bp] = [aParts[i], bParts[i]];
     if (ap === bp) {
       continue;
     }
@@ -83,72 +63,49 @@ function comparePrerelease(a: string, b: string): number {
       continue;
     }
 
-    if (aNum !== bNum) {
-      return aNum ? -1 : 1;
-    }
-
-    return ap > bp ? 1 : -1;
+    return aNum === bNum ? (ap > bp ? 1 : -1) : aNum ? -1 : 1;
   }
 
   return aParts.length - bParts.length;
 }
 
-function isNewerVersion(current: string, latest: string): boolean {
-  const c = SEMVER_RE.exec(current.trim());
-  const l = SEMVER_RE.exec(latest.trim());
+function isNewerVersion(currentRaw: string, latestRaw: string): boolean {
+  const c = SEMVER_RE.exec(currentRaw.trim())?.groups;
+  const l = SEMVER_RE.exec(latestRaw.trim())?.groups;
   if (!c || !l) {
     return false;
   }
-  for (const i of [1, 2, 3] as const) {
-    const diff = Number(l[i]) - Number(c[i]);
-    if (diff !== 0) {
-      return diff > 0;
-    }
-  }
+  const coreDiff =
+    Number(l.major) - Number(c.major) ||
+    Number(l.minor) - Number(c.minor) ||
+    Number(l.patch) - Number(c.patch);
 
-  return Boolean(c[4] && (!l[4] || comparePrerelease(l[4], c[4]) > 0));
+  return coreDiff === 0
+    ? Boolean(c.pre && (!l.pre || comparePrerelease(l.pre, c.pre) > 0))
+    : coreDiff > 0;
 }
 
-function resolveCacheFile(
-  pkgName: string,
-  distTag: string,
-  registry: string,
-  env: Readonly<Record<string, string | undefined>>,
-  overrideDir?: string,
-): string {
-  const winCache = process.platform === "win32" ? env.LOCALAPPDATA : undefined;
-  const baseDir =
-    [overrideDir, env.XDG_CACHE_HOME, winCache].find(Boolean) ??
-    join([env.HOME, env.USERPROFILE].find(Boolean) ?? homedir(), ".cache");
-  const keyParts =
-    registry === DEFAULT_REGISTRY_URL
-      ? [pkgName, distTag]
-      : [pkgName, distTag, registry];
-  const key = encodeURIComponent(keyParts.join("::")).replace(/[^\w.-]/g, "_");
-
-  return join(baseDir, "clerc-update-notifier", `${key}.json`);
-}
-
-async function readCache(filePath: string): Promise<UpdateCache | null> {
+async function readCache(filePath: string) {
   try {
-    const parsed: unknown = JSON.parse(await readFile(filePath, "utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return null;
-    }
-    const { lastCheck, latest } = parsed as Record<string, unknown>;
-
-    return typeof lastCheck === "number" &&
+    const { lastCheck, latest } = JSON.parse(
+      await readFile(filePath, "utf8"),
+    ) as Record<string, unknown>;
+    if (
+      typeof lastCheck === "number" &&
       Number.isFinite(lastCheck) &&
       lastCheck >= 0 &&
       (latest === undefined || typeof latest === "string")
-      ? { lastCheck, latest }
-      : null;
+    ) {
+      return { lastCheck, latest };
+    }
   } catch {
-    return null;
+    // Missing or malformed cache
   }
+
+  return null;
 }
 
-async function awaitWithin<T>(
+function awaitWithin<T>(
   promise: Promise<T>,
   graceMs: number,
   controller: AbortController,
@@ -156,75 +113,85 @@ async function awaitWithin<T>(
   if (!Number.isFinite(graceMs) || graceMs <= 0) {
     controller.abort();
 
-    return undefined;
+    return Promise.resolve(undefined);
   }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          resolve(undefined);
-        }, graceMs);
-        timer.unref();
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(undefined);
+    }, graceMs).unref();
+  });
+
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 export function updateNotifier(
   options: UpdateNotifierOptions = {},
 ): Middleware {
   const {
-    packageName,
-    version,
     distTag = "latest",
-    checkIntervalMs = DEFAULT_INTERVAL_MS,
+    checkIntervalMs = 86_400_000,
     registryUrl = DEFAULT_REGISTRY_URL,
-    installCommand,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-    postRunGraceMs = DEFAULT_POST_RUN_GRACE_MS,
-    cacheDir,
+    timeoutMs = 1500,
+    postRunGraceMs = 250,
     fetch: fetchFn = globalThis.fetch,
   } = options;
   const registry = registryUrl.replace(/\/+$/, "");
 
-  async function checkForUpdate(
-    pkgName: string,
-    current: string,
-    env: Readonly<Record<string, string | undefined>>,
-    signal: AbortSignal,
-  ): Promise<UpdateInfo | undefined> {
-    const cacheFile = resolveCacheFile(
-      pkgName,
-      distTag,
-      registry,
-      env,
-      cacheDir,
-    );
-    const cache = await readCache(cacheFile);
-    if (signal.aborted) {
-      return undefined;
+  return middleware(async (ctx, next) => {
+    const pkgName = options.packageName ?? ctx.model.meta.name;
+    const current = options.version ?? ctx.model.meta.version;
+    const { env } = ctx.terminal;
+    if (
+      !pkgName ||
+      !current ||
+      !ctx.terminal.isTTY ||
+      ctx.terminal.isCI ||
+      ctx.log.level === "error" ||
+      ctx.log.level === "silent" ||
+      !FALSY_ENV_RE.test(env.NO_UPDATE_NOTIFIER?.trim() ?? "")
+    ) {
+      return next();
     }
 
-    const now = Date.now();
-    let latest = cache?.latest;
-    if (!cache || now - cache.lastCheck >= checkIntervalMs) {
-      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const checkPromise = (async (): Promise<UpdateInfo | undefined> => {
+      /* eslint-disable ts/prefer-nullish-coalescing -- empty env vars must fall through */
+      const baseDir =
+        options.cacheDir ||
+        env.XDG_CACHE_HOME ||
+        (process.platform === "win32" ? env.LOCALAPPDATA : undefined) ||
+        join(env.HOME || env.USERPROFILE || homedir(), ".cache");
+      /* eslint-enable ts/prefer-nullish-coalescing */
+      const rawKey =
+        registry === DEFAULT_REGISTRY_URL
+          ? `${pkgName}::${distTag}`
+          : `${pkgName}::${distTag}::${registry}`;
+      const key = encodeURIComponent(rawKey).replace(/[^\w.-]/g, "_");
+      const cacheFile = join(baseDir, "clerc-update-notifier", `${key}.json`);
+
+      const cache = await readCache(cacheFile);
+      if (signal.aborted) {
+        return undefined;
+      }
+
+      const now = Date.now();
+      let latest = cache?.latest;
+      const isStale = !cache || now - cache.lastCheck >= checkIntervalMs;
+      if (isStale && Number.isFinite(timeoutMs) && timeoutMs > 0) {
         try {
           const url = `${registry}/${encodeURIComponent(pkgName)}/${encodeURIComponent(distTag)}`;
           const res = await fetchFn(url, {
             headers: { accept: "application/json" },
             signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
           });
-          if (res.ok) {
-            const data = (await res.json()) as { version?: unknown } | null;
-            if (typeof data?.version === "string") {
-              latest = data.version;
-            }
+          const data = res.ok
+            ? ((await res.json()) as { version?: unknown } | null)
+            : null;
+          if (typeof data?.version === "string") {
+            latest = data.version;
           }
         } catch {
           // Ignore network, timeout, and abort errors
@@ -233,37 +200,22 @@ export function updateNotifier(
       if (signal.aborted) {
         return undefined;
       }
-      try {
-        await mkdir(dirname(cacheFile), { recursive: true });
-        await writeFile(cacheFile, JSON.stringify({ lastCheck: now, latest }));
-      } catch {
-        // Ignore cache write errors in read-only environments
+      if (isStale) {
+        try {
+          await mkdir(dirname(cacheFile), { recursive: true });
+          await writeFile(
+            cacheFile,
+            JSON.stringify({ lastCheck: now, latest }),
+          );
+        } catch {
+          // Ignore cache write errors in read-only environments
+        }
       }
-    }
 
-    return latest && isNewerVersion(current, latest)
-      ? { name: pkgName, current, latest }
-      : undefined;
-  }
-
-  return middleware(async (ctx, next) => {
-    const controller = new AbortController();
-    const pkgName = packageName ?? ctx.model.meta.name;
-    const current = version ?? ctx.model.meta.version;
-    const checkPromise =
-      pkgName &&
-      current &&
-      ctx.terminal.isTTY &&
-      !isQuiet(ctx.log.level) &&
-      !isTruthyEnv(ctx.terminal.env.CI) &&
-      !isTruthyEnv(ctx.terminal.env.NO_UPDATE_NOTIFIER)
-        ? checkForUpdate(
-            pkgName,
-            current,
-            ctx.terminal.env,
-            controller.signal,
-          ).catch(() => undefined)
+      return latest && isNewerVersion(current, latest)
+        ? { name: pkgName, current, latest }
         : undefined;
+    })();
 
     try {
       await next();
@@ -273,21 +225,13 @@ export function updateNotifier(
       throw error;
     }
 
-    if (!checkPromise) {
-      return;
-    }
-
-    try {
-      const info = await awaitWithin(checkPromise, postRunGraceMs, controller);
-      if (info && !isQuiet(ctx.log.level)) {
-        const updateCmd = installCommand ?? `npm i -g ${info.name}`;
-        ctx.log.box.warn(
-          `Update available: ${ctx.log.theme.muted(info.current)} → ${ctx.log.theme.success(info.latest)}`,
-          `Run ${ctx.log.theme.accent(updateCmd)} to update`,
-        );
-      }
-    } catch {
-      // Best-effort: never mask command result or fail CLI
+    const info = await awaitWithin(checkPromise, postRunGraceMs, controller);
+    if (info) {
+      const updateCmd = options.installCommand ?? `npm i -g ${info.name}`;
+      ctx.log.box.warn(
+        `Update available: ${ctx.log.theme.muted(info.current)} → ${ctx.log.theme.success(info.latest)}`,
+        `Run ${ctx.log.theme.accent(updateCmd)} to update`,
+      );
     }
   });
 }

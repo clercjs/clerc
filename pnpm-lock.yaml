@@ -426,6 +426,9 @@ importers:
 
   packages/plugin-update-notifier:
     devDependencies:
+      '@clerc/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
       clerc:
         specifier: workspace:*
         version: link:../clerc

@@ -1,6 +1,6 @@
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { CliModel } from "clerc";
-import { getCommandFlags } from "clerc";
+import { getCommandFlags } from "clerc/tooling";
 
 import type { CommandSchema } from "./schema";
 import { buildCommandSchema } from "./schema";
@@ -22,21 +22,25 @@ export interface ToolFilter {
 
 const TOOL_NAME_RE = /^[\w-]{1,128}$/;
 
+const ANNOTATION_KEYS = [
+  ["readOnly", "readOnlyHint"],
+  ["destructive", "destructiveHint"],
+  ["idempotent", "idempotentHint"],
+  ["openWorld", "openWorldHint"],
+] as const;
+
 function toAnnotations(
   mcpMeta: McpCommandMeta | undefined,
 ): ToolAnnotations | undefined {
-  const result: ToolAnnotations = {
-    ...(mcpMeta?.readOnly !== undefined && { readOnlyHint: mcpMeta.readOnly }),
-    ...(mcpMeta?.destructive !== undefined && {
-      destructiveHint: mcpMeta.destructive,
-    }),
-    ...(mcpMeta?.idempotent !== undefined && {
-      idempotentHint: mcpMeta.idempotent,
-    }),
-    ...(mcpMeta?.openWorld !== undefined && {
-      openWorldHint: mcpMeta.openWorld,
-    }),
-  };
+  if (!mcpMeta) {
+    return undefined;
+  }
+  const result: ToolAnnotations = {};
+  for (const [key, hint] of ANNOTATION_KEYS) {
+    if (mcpMeta[key] !== undefined) {
+      result[hint] = mcpMeta[key];
+    }
+  }
 
   return Object.keys(result).length > 0 ? result : undefined;
 }
@@ -51,28 +55,14 @@ const matchesPattern = (
       pattern === name || pattern === path || path.startsWith(`${pattern} `),
   );
 
-function isSelected(
-  path: string,
-  name: string,
-  mcpMeta: McpCommandMeta | undefined,
-  { include = [], exclude = [], readOnly }: ToolFilter,
-): boolean {
-  if (include.length > 0 && !matchesPattern(path, name, include)) {
-    return false;
-  }
-  if (readOnly && mcpMeta?.readOnly !== true) {
-    return false;
-  }
-
-  return !matchesPattern(path, name, exclude);
-}
-
 export function createTools(
   model: CliModel,
   options: McpOptions,
   filter: ToolFilter = {},
 ): McpTool[] {
   const tools = new Map<string, McpTool>();
+  const defaultExclude = options.exclude ?? [];
+  const { include, exclude, readOnly } = filter;
 
   for (const node of model.tree.walkCommands()) {
     const { command } = node;
@@ -89,8 +79,13 @@ export function createTools(
       mcpMeta?.enabled ??
       (!command.hidden &&
         !command.builtin &&
-        !matchesPattern(path, name, options.exclude ?? []));
-    if (!exposed || !isSelected(path, name, mcpMeta, filter)) {
+        !matchesPattern(path, name, defaultExclude));
+    if (
+      !exposed ||
+      (include?.length && !matchesPattern(path, name, include)) ||
+      (readOnly && mcpMeta?.readOnly !== true) ||
+      (exclude?.length && matchesPattern(path, name, exclude))
+    ) {
       continue;
     }
     if (!TOOL_NAME_RE.test(name)) {
@@ -118,5 +113,7 @@ export function createTools(
     });
   }
 
-  return [...tools.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+  return [...tools.values()].sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
 }

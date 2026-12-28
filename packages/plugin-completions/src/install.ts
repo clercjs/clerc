@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 
 import type { CliModel } from "clerc";
 
-import type { SupportedShell } from "./shells";
+import type { SupportedShell } from "./directives";
 import { renderCompletionScript } from "./shells";
+import { psQuote } from "./shells/utils";
 
 export interface ResolveInstallPlanOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -51,12 +52,6 @@ export interface UninstallCompletionsResult {
 const shDoubleQuote = (value: string): string =>
   `"${value.replace(/[\\"$`]/g, "\\$&")}"`;
 
-const psSingleQuote = (value: string): string =>
-  `'${value.replace(/'/g, "''")}'`;
-
-const envOr = (value: string | undefined, fallback: string): string =>
-  value && value.length > 0 ? value : fallback;
-
 const shellBasename = (
   env: Readonly<Record<string, string | undefined>>,
 ): string | undefined =>
@@ -83,16 +78,20 @@ function isWindowsPowerShell(
   );
 }
 
+const SHELL_BY_BASENAME: Readonly<Record<string, SupportedShell>> = {
+  zsh: "zsh",
+  bash: "bash",
+  fish: "fish",
+  pwsh: "powershell",
+  powershell: "powershell",
+};
+
 export function detectShell(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): SupportedShell | undefined {
   const base = shellBasename(env);
-
-  if (base === "zsh" || base === "bash" || base === "fish") {
-    return base;
-  }
-  if (base === "pwsh" || base === "powershell") {
-    return "powershell";
+  if (base && base in SHELL_BY_BASENAME) {
+    return SHELL_BY_BASENAME[base];
   }
   if (env.ZSH_VERSION) {
     return "zsh";
@@ -103,11 +102,8 @@ export function detectShell(
   if (env.BASH_VERSION) {
     return "bash";
   }
-  if (env.PSModulePath) {
-    return "powershell";
-  }
 
-  return undefined;
+  return env.PSModulePath ? "powershell" : undefined;
 }
 
 export function resolveInstallPlan(
@@ -116,12 +112,17 @@ export function resolveInstallPlan(
   options: ResolveInstallPlanOptions = {},
 ): CompletionInstallPlan {
   const env = options.env ?? process.env;
-  const home = envOr(env.HOME, envOr(env.USERPROFILE, homedir()));
+  function getEnv(key: string): string | undefined {
+    const val = env[key];
+
+    return val !== undefined && val.length > 0 ? val : undefined;
+  }
+  const home = getEnv("HOME") ?? getEnv("USERPROFILE") ?? homedir();
   const safeName = name.replace(/[^\w.-]/g, "_");
   const markerStart = `# >>> ${name} completions >>>`;
   const markerEnd = `# <<< ${name} completions <<<`;
-  const xdgConfig = envOr(env.XDG_CONFIG_HOME, join(home, ".config"));
-  const xdgData = envOr(env.XDG_DATA_HOME, join(home, ".local", "share"));
+  const xdgConfig = getEnv("XDG_CONFIG_HOME") ?? join(home, ".config");
+  const xdgData = getEnv("XDG_DATA_HOME") ?? join(home, ".local", "share");
 
   switch (shell) {
     case "fish": {
@@ -137,25 +138,24 @@ export function resolveInstallPlan(
     case "zsh": {
       const completionsDir = join(xdgData, "zsh", "site-functions");
       const scriptPath = join(completionsDir, `_${safeName}`);
-      const rcPath = join(envOr(env.ZDOTDIR, home), ".zshrc");
+      const rcPath = join(getEnv("ZDOTDIR") ?? home, ".zshrc");
       const qScript = shDoubleQuote(scriptPath);
-      const rcBlock = [
-        markerStart,
-        `if [ -f ${qScript} ]; then`,
-        "  if (( $+functions[compdef] )); then",
-        `    source ${qScript}`,
-        "  else",
-        `    fpath=(${shDoubleQuote(completionsDir)} $fpath)`,
-        "  fi",
-        "fi",
-        markerEnd,
-      ].join("\n");
 
       return {
         shell,
         scriptPath,
         rcPath,
-        rcBlock,
+        rcBlock: [
+          markerStart,
+          `if [ -f ${qScript} ]; then`,
+          "  if (( $+functions[compdef] )); then",
+          `    source ${qScript}`,
+          "  else",
+          `    fpath=(${shDoubleQuote(completionsDir)} $fpath)`,
+          "  fi",
+          "fi",
+          markerEnd,
+        ].join("\n"),
         markerStart,
         markerEnd,
         reloadHint: `Restart your shell or run: source ${shDoubleQuote(rcPath)}`,
@@ -163,10 +163,8 @@ export function resolveInstallPlan(
     }
 
     case "bash": {
-      const bashCompDir = envOr(
-        env.BASH_COMPLETION_USER_DIR,
-        join(xdgData, "bash-completion"),
-      );
+      const bashCompDir =
+        getEnv("BASH_COMPLETION_USER_DIR") ?? join(xdgData, "bash-completion");
       const scriptPath = join(bashCompDir, "completions", safeName);
       const rcPath = join(
         home,
@@ -193,23 +191,22 @@ export function resolveInstallPlan(
       const psDocsDir = isWindowsPowerShell(env)
         ? "WindowsPowerShell"
         : "PowerShell";
-      const rcPath = envOr(
-        env.PROFILE,
-        process.platform === "win32"
+      const rcPath =
+        getEnv("PROFILE") ??
+        (process.platform === "win32"
           ? join(
               home,
               "Documents",
               psDocsDir,
               "Microsoft.PowerShell_profile.ps1",
             )
-          : join(xdgConfig, "powershell", "Microsoft.PowerShell_profile.ps1"),
-      );
+          : join(xdgConfig, "powershell", "Microsoft.PowerShell_profile.ps1"));
       const scriptPath = join(
         dirname(rcPath),
         "completions",
         `${safeName}.ps1`,
       );
-      const qScript = psSingleQuote(scriptPath);
+      const qScript = psQuote(scriptPath);
 
       return {
         shell,
@@ -222,14 +219,11 @@ export function resolveInstallPlan(
         ].join("\n"),
         markerStart,
         markerEnd,
-        reloadHint: `Restart PowerShell or run: . ${psSingleQuote(rcPath)}`,
+        reloadHint: `Restart PowerShell or run: . ${psQuote(rcPath)}`,
       };
     }
   }
 }
-
-const detectEol = (content: string): "\r\n" | "\n" =>
-  content.includes("\r\n") ? "\r\n" : "\n";
 
 function findMarkedRange(
   lines: readonly string[],
@@ -254,17 +248,16 @@ function upsertMarkedBlock(
   markerEnd: string,
   block: string,
 ): string | undefined {
-  const eol = detectEol(content);
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const lines = content.split(/\r?\n/);
   const blockLines = block.split(/\r?\n/);
   const range = findMarkedRange(lines, markerStart, markerEnd);
   let next: string;
   if (range) {
-    const [start, end] = range;
     next = [
-      ...lines.slice(0, start),
+      ...lines.slice(0, range[0]),
       ...blockLines,
-      ...lines.slice(end + 1),
+      ...lines.slice(range[1] + 1),
     ].join(eol);
   } else if (content.trim().length === 0) {
     next = `${blockLines.join(eol)}${eol}`;
@@ -285,7 +278,7 @@ function removeMarkedBlock(
   markerStart: string,
   markerEnd: string,
 ): string | undefined {
-  const eol = detectEol(content);
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const lines = content.split(/\r?\n/);
   const range = findMarkedRange(lines, markerStart, markerEnd);
   if (!range) {

@@ -1,40 +1,30 @@
-import type { Command } from "clerc";
+import type { Command, CommandContext } from "clerc";
 import { ClercError, Types, command } from "clerc";
 
 import { formatCompletionOutput, resolveCompletions } from "./complete";
-import type { ResolveCompletionsOptions, ResolvedCompletions } from "./helpers";
-import type {
-  CompletionInstallPlan,
-  InstallCompletionsOptions,
-  InstallCompletionsResult,
-  ResolveInstallPlanOptions,
-  UninstallCompletionsOptions,
-  UninstallCompletionsResult,
-} from "./install";
+import type { SupportedShell } from "./directives";
+import { SUPPORTED_SHELLS, ShellCompDirective } from "./directives";
 import {
   detectShell,
   installCompletions,
   resolveInstallPlan,
   uninstallCompletions,
 } from "./install";
-import type { SupportedShell } from "./shells";
-import {
-  SUPPORTED_SHELLS,
-  ShellCompDirective,
-  renderCompletionScript,
-} from "./shells";
+import { renderCompletionScript } from "./shells";
 
+export type {
+  ResolveCompletionsOptions,
+  ResolvedCompletions,
+} from "./complete";
+export type { SupportedShell } from "./directives";
 export type {
   CompletionInstallPlan,
   InstallCompletionsOptions,
   InstallCompletionsResult,
-  ResolveCompletionsOptions,
   ResolveInstallPlanOptions,
-  ResolvedCompletions,
-  SupportedShell,
   UninstallCompletionsOptions,
   UninstallCompletionsResult,
-};
+} from "./install";
 export {
   SUPPORTED_SHELLS,
   ShellCompDirective,
@@ -73,47 +63,45 @@ const dryRunFlags = {
   },
 } as const;
 
-function resolveTargetShell(
-  explicitShell: SupportedShell | undefined,
-  env: Readonly<Record<string, string | undefined>>,
-  cliName: string,
-  subcommand: "install" | "uninstall",
-): SupportedShell {
-  const shell = explicitShell ?? detectShell(env);
+function resolveInstallShell(
+  ctx: CommandContext<
+    { readonly shell: SupportedShell | undefined },
+    { readonly dryRun: boolean }
+  >,
+  action: "install" | "uninstall",
+): SupportedShell | undefined {
+  const shell = ctx.args.shell ?? detectShell(ctx.terminal.env);
   if (!shell) {
     throw new ClercError("could not detect shell from environment", {
       code: "ERR_UNSUPPORTED_SHELL",
     }).addHint(
-      `specify a shell explicitly: '${cliName} completions ${subcommand} <${SUPPORTED_SHELLS.join("|")}>'`,
+      `specify a shell explicitly: '${ctx.model.meta.name} completions ${action} <${SUPPORTED_SHELLS.join("|")}>'`,
     );
   }
+  if (!ctx.flags.dryRun) {
+    return shell;
+  }
+  const plan = resolveInstallPlan(shell, ctx.model.meta.name, {
+    env: ctx.terminal.env,
+  });
+  ctx.log.info(
+    `Dry run: would ${action === "install" ? "install" : "remove"} ${shell} completions`,
+    `script: ${plan.scriptPath}`,
+    ...(plan.rcPath ? [`rc: ${plan.rcPath}`] : []),
+  );
 
-  return shell;
+  return undefined;
 }
 
 export function completions(options: CompletionsOptions = {}): Command[] {
   const installCmd = command("install [shell]", {
     description: "Install shell completions",
+    builtin: true,
     args: optionalShellArgs,
     flags: dryRunFlags,
-    meta: { mcp: { enabled: false } },
     async run(ctx) {
-      const shell = resolveTargetShell(
-        ctx.args.shell,
-        ctx.terminal.env,
-        ctx.model.meta.name,
-        "install",
-      );
-      if (ctx.flags.dryRun) {
-        const plan = resolveInstallPlan(shell, ctx.model.meta.name, {
-          env: ctx.terminal.env,
-        });
-        ctx.log.info(
-          `Dry run: would install ${shell} completions`,
-          `script: ${plan.scriptPath}`,
-          ...(plan.rcPath ? [`rc: ${plan.rcPath}`] : []),
-        );
-
+      const shell = resolveInstallShell(ctx, "install");
+      if (!shell) {
         return;
       }
 
@@ -136,26 +124,12 @@ export function completions(options: CompletionsOptions = {}): Command[] {
 
   const uninstallCmd = command("uninstall [shell]", {
     description: "Remove installed shell completions",
+    builtin: true,
     args: optionalShellArgs,
     flags: dryRunFlags,
-    meta: { mcp: { enabled: false } },
     async run(ctx) {
-      const shell = resolveTargetShell(
-        ctx.args.shell,
-        ctx.terminal.env,
-        ctx.model.meta.name,
-        "uninstall",
-      );
-      if (ctx.flags.dryRun) {
-        const plan = resolveInstallPlan(shell, ctx.model.meta.name, {
-          env: ctx.terminal.env,
-        });
-        ctx.log.info(
-          `Dry run: would remove ${shell} completions`,
-          `script: ${plan.scriptPath}`,
-          ...(plan.rcPath ? [`rc: ${plan.rcPath}`] : []),
-        );
-
+      const shell = resolveInstallShell(ctx, "uninstall");
+      if (!shell) {
         return;
       }
 
@@ -182,12 +156,11 @@ export function completions(options: CompletionsOptions = {}): Command[] {
 
   const completionsCmd = command("completions <shell>", {
     description: "Generate shell completion scripts",
-    inheritGlobalFlags: false,
+    builtin: true,
     args: {
       shell: { description: "Shell type", type: supportedShellEnum },
     },
     commands: [installCmd, uninstallCmd],
-    meta: { mcp: { enabled: false } },
     run(ctx) {
       ctx.terminal.stdout.writeLine(
         renderCompletionScript(ctx.args.shell, ctx.model, options.executable),
@@ -197,7 +170,7 @@ export function completions(options: CompletionsOptions = {}): Command[] {
 
   const completeCmd = command("complete -- [input...]", {
     hidden: true,
-    inheritGlobalFlags: false,
+    builtin: true,
     async run(ctx) {
       try {
         const resolved = await resolveCompletions(ctx.model, ctx.args.input, {

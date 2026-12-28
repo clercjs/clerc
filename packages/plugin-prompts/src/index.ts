@@ -13,6 +13,7 @@ import type {
   ResolveValidationResult,
 } from "clerc";
 import { middleware } from "clerc";
+import { extractStringEnum } from "clerc/tooling";
 
 export interface PromptFieldOptions {
   readonly message?: string;
@@ -25,10 +26,10 @@ export interface PromptFieldOptions {
 
 declare module "clerc" {
   interface FlagCustomMeta {
-    prompt?: boolean | PromptFieldOptions;
+    readonly prompt?: boolean | PromptFieldOptions;
   }
   interface ArgCustomMeta {
-    prompt?: boolean | PromptFieldOptions;
+    readonly prompt?: boolean | PromptFieldOptions;
   }
 }
 
@@ -37,92 +38,56 @@ export interface FallbackPromptsOptions extends PromptCommonOptions {
   readonly cancelCode?: number;
 }
 
-const defaultWhen = (ctx: ResolveContext): boolean =>
-  ctx.terminal.isTTY && ctx.terminal.isInputTTY && !ctx.terminal.env.CI;
-
-function extractStringEnum(
-  jsonSchema: Record<string, unknown>,
-  isArray: boolean,
-): readonly string[] | undefined {
-  const source =
-    isArray && typeof jsonSchema.items === "object" && jsonSchema.items !== null
-      ? (jsonSchema.items as Record<string, unknown>)
-      : jsonSchema;
-
-  if (
-    Array.isArray(source.enum) &&
-    source.enum.length > 0 &&
-    source.enum.every((item): item is string => typeof item === "string")
-  ) {
-    return source.enum;
-  }
-
-  return undefined;
-}
-
-function resolveFieldMeta(
-  meta: Record<string, unknown> | undefined,
-): false | PromptFieldOptions | undefined {
-  const raw = meta?.prompt;
-  if (raw === false) {
-    return false;
-  }
-  if (raw && typeof raw === "object") {
-    return raw;
-  }
-
-  return undefined;
-}
-
-async function promptForField(params: {
+interface PromptField {
   readonly label: string;
   readonly description?: string;
-  readonly isBoolean: boolean;
-  readonly isArray: boolean;
-  readonly jsonSchema: Record<string, unknown>;
-  readonly fieldMeta?: PromptFieldOptions;
-  readonly common: PromptCommonOptions;
+  readonly isBoolean?: boolean;
+  readonly isArray?: boolean;
+  readonly toJsonSchema: () => Record<string, unknown>;
   readonly validate: (value: unknown) => Promise<ResolveValidationResult>;
-}): Promise<unknown> {
-  const {
-    label,
-    description,
-    isBoolean,
-    isArray,
-    jsonSchema,
-    fieldMeta,
-    common,
-    validate,
-  } = params;
-  const message = fieldMeta?.message ?? description ?? `Enter ${label}`;
+}
 
-  const enumValues = extractStringEnum(jsonSchema, isArray);
+const defaultWhen = (ctx: ResolveContext): boolean =>
+  ctx.terminal.isTTY && ctx.terminal.isInputTTY && !ctx.terminal.isCI;
+
+const toPromptValidator =
+  <T>(
+    validate: (value: unknown) => Promise<ResolveValidationResult>,
+    fallback: T,
+  ) =>
+  async (raw: T | undefined): Promise<string | undefined> => {
+    const res = await validate(raw ?? fallback);
+
+    return res.ok ? undefined : res.message;
+  };
+
+async function promptForField(
+  field: PromptField,
+  fieldMeta: PromptFieldOptions | undefined,
+  common: PromptCommonOptions,
+): Promise<unknown> {
+  const message =
+    fieldMeta?.message ?? field.description ?? `Enter ${field.label}`;
   const selectOptions: readonly PromptOption<string>[] | undefined =
-    fieldMeta?.options ?? enumValues?.map((value) => ({ value, label: value }));
+    fieldMeta?.options ??
+    extractStringEnum(field.toJsonSchema())?.map((value) => ({
+      value,
+      label: value,
+    }));
 
   if (selectOptions && selectOptions.length > 0) {
-    if (isArray) {
-      return multiselect({
-        ...common,
-        message,
-        options: selectOptions,
-        required: true,
-        validate: async (values) => {
-          const res = await validate(values ?? []);
-
-          return res.ok ? undefined : res.message;
-        },
-      });
-    }
-
-    return select({
-      ...common,
-      message,
-      options: selectOptions,
-    });
+    return field.isArray
+      ? multiselect({
+          ...common,
+          message,
+          options: selectOptions,
+          required: true,
+          validate: toPromptValidator<string[]>(field.validate, []),
+        })
+      : select({ ...common, message, options: selectOptions });
   }
 
-  if (isBoolean) {
+  if (field.isBoolean) {
     return confirm({
       ...common,
       message,
@@ -131,101 +96,84 @@ async function promptForField(params: {
     });
   }
 
-  async function validateText(raw: string | undefined) {
-    const res = await validate(raw ?? "");
+  const validate = toPromptValidator(field.validate, "");
 
-    return res.ok ? undefined : res.message;
-  }
-
-  if (fieldMeta?.password) {
-    return password({
-      ...common,
-      message,
-      validate: validateText,
-    });
-  }
-
-  return text({
-    ...common,
-    message,
-    placeholder: fieldMeta?.placeholder,
-    validate: validateText,
-  });
+  return fieldMeta?.password
+    ? password({ ...common, message, validate })
+    : text({
+        ...common,
+        message,
+        placeholder: fieldMeta?.placeholder,
+        validate,
+      });
 }
-
-const buildCommonOptions = (
-  ctx: ResolveContext,
-  opts: FallbackPromptsOptions,
-): PromptCommonOptions => ({
-  input: opts.input,
-  output: opts.output,
-  signal: opts.signal,
-  accessible: opts.accessible,
-  theme: opts.theme ?? ctx.log.theme,
-  color: opts.color ?? ctx.terminal.color,
-  unicode: opts.unicode ?? ctx.terminal.unicode,
-});
 
 export function fallbackPrompts(
   options: FallbackPromptsOptions = {},
 ): Middleware {
-  const shouldPrompt = options.when ?? defaultWhen;
-  const cancelCode = options.cancelCode ?? 130;
+  const { when = defaultWhen, cancelCode = 130, ...promptOptions } = options;
 
   return middleware({
     async resolve(ctx) {
       if (
         (ctx.missing.args.length === 0 && ctx.missing.flags.length === 0) ||
-        !shouldPrompt(ctx)
+        !when(ctx)
       ) {
         return;
       }
 
-      const common = buildCommonOptions(ctx, options);
-      const args: Record<string, unknown> = {};
-      const flags: Record<string, unknown> = {};
+      const common: PromptCommonOptions = {
+        ...promptOptions,
+        theme: promptOptions.theme ?? ctx.log.theme,
+        color: promptOptions.color ?? ctx.terminal.color,
+        unicode: promptOptions.unicode ?? ctx.terminal.unicode,
+      };
 
-      for (const arg of ctx.missing.args) {
-        const fieldMeta = resolveFieldMeta(arg.meta);
-        if (fieldMeta === false) {
-          continue;
+      async function collect<
+        T extends {
+          readonly name: string;
+          readonly meta?: { readonly prompt?: boolean | PromptFieldOptions };
+        },
+      >(
+        items: readonly T[],
+        toField: (item: T) => PromptField,
+      ): Promise<Record<string, unknown>> {
+        const values: Record<string, unknown> = {};
+        for (const item of items) {
+          const promptMeta = item.meta?.prompt;
+          if (promptMeta === false) {
+            continue;
+          }
+          const value = await promptForField(
+            toField(item),
+            typeof promptMeta === "object" ? promptMeta : undefined,
+            common,
+          );
+          if (isCancel(value)) {
+            ctx.exit(cancelCode);
+          }
+          values[item.name] = value;
         }
-        const value = await promptForField({
-          label: arg.rawName,
-          description: arg.description,
-          isBoolean: false,
-          isArray: arg.isVariadic,
-          jsonSchema: arg.toJsonSchema(),
-          fieldMeta,
-          common,
-          validate: (v) => ctx.validateArg(arg.name, v),
-        });
-        if (isCancel(value)) {
-          ctx.exit(cancelCode);
-        }
-        args[arg.name] = value;
+
+        return values;
       }
 
-      for (const flag of ctx.missing.flags) {
-        const fieldMeta = resolveFieldMeta(flag.meta);
-        if (fieldMeta === false) {
-          continue;
-        }
-        const value = await promptForField({
-          label: flag.target,
-          description: flag.description,
-          isBoolean: flag.kind === "boolean",
-          isArray: flag.kind === "array",
-          jsonSchema: flag.toJsonSchema(),
-          fieldMeta,
-          common,
-          validate: (v) => ctx.validateFlag(flag.name, v),
-        });
-        if (isCancel(value)) {
-          ctx.exit(cancelCode);
-        }
-        flags[flag.name] = value;
-      }
+      const args = await collect(ctx.missing.args, (arg) => ({
+        label: arg.rawName,
+        description: arg.description,
+        isArray: arg.isVariadic,
+        toJsonSchema: arg.toJsonSchema,
+        validate: (v) => ctx.validateArg(arg.name, v),
+      }));
+
+      const flags = await collect(ctx.missing.flags, (flag) => ({
+        label: flag.target,
+        description: flag.description,
+        isBoolean: flag.kind === "boolean",
+        isArray: flag.kind === "array",
+        toJsonSchema: flag.toJsonSchema,
+        validate: (v) => ctx.validateFlag(flag.name, v),
+      }));
 
       return { args, flags };
     },

@@ -1,6 +1,6 @@
 import { ShellCompDirective } from "../directives";
 import type { StaticCompletionSpec } from "../spec";
-import { emitPosixCore, emitPosixHelpers } from "./posix";
+import { emitBashZshCore, emitBashZshHelpers } from "./bash-zsh";
 import { sanitizeComment, shQuote } from "./utils";
 
 export function renderBashScript(spec: StaticCompletionSpec): string {
@@ -44,7 +44,10 @@ export function renderBashScript(spec: StaticCompletionSpec): string {
 
   return `# bash completion for ${commentName}
 
-${emitPosixHelpers(spec, false).join("\n")}
+${emitBashZshHelpers(spec, false)}
+
+${emitBashZshCore(spec, "bash")}
+
 ${p}_complete() {
     local shellCompDirectiveError=${ShellCompDirective.Error}
     local shellCompDirectiveNoSpace=${ShellCompDirective.NoSpace}
@@ -100,7 +103,9 @@ ${p}_complete() {
         fi
     done
 
-${emitPosixCore(spec, "bash").join("\n")}${dynamicBlock}
+    local _use_dynamic=0 _is_inline=0 _inline_prefix="" _inline_rhs=""
+    local -a _result_items=()
+    ${p}_core${dynamicBlock}
     if (( (directive & shellCompDirectiveError) != 0 )); then
         return
     fi

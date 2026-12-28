@@ -1,4 +1,9 @@
 import type { HelpDocument, HelpOptionGroup } from "clerc";
+import {
+  formatDeprecationText,
+  formatFullCommandName,
+  formatUsageLine,
+} from "clerc/tooling";
 
 import type {
   DocPage,
@@ -7,13 +12,10 @@ import type {
   GeneratedDocFile,
 } from "./shared";
 import {
-  buildDocTree,
-  formatDeprecationText,
-  formatFullCommandName,
+  buildDocPages,
+  formatCommandBadges,
   formatOptionMeta,
   formatOptionSpec,
-  formatUsageLine,
-  hasCustomGroupHeadings,
   pathKey,
   resolveDocPage,
   writeDocFiles,
@@ -77,6 +79,25 @@ const escapeMetaCell = (text: string): string =>
 const inlineCodeCell = (text: string): string =>
   inlineCode(escapeTablePipes(text.replace(/\r?\n/g, " ")));
 
+const markdownTable = (
+  headers: readonly string[],
+  rows: readonly (readonly string[])[],
+): string =>
+  [
+    `| ${headers.join(" | ")} |`,
+    `| ${headers.map(() => "---").join(" | ")} |`,
+    ...rows.map((row) => `| ${row.join(" | ")} |`),
+  ].join("\n");
+
+const formatDescriptionCell = (
+  description: string | undefined,
+  meta: readonly string[],
+): string =>
+  [
+    ...(description ? [escapeCell(description)] : []),
+    ...(meta.length > 0 ? [`_${escapeMetaCell(meta.join("; "))}_`] : []),
+  ].join(" ");
+
 function formatListItem(text: string): string {
   const [first = "", ...rest] = text.split(/\r?\n/);
 
@@ -115,45 +136,32 @@ function renderFrontmatter(
   return rows.length > 0 ? `---\n${rows.join("\n")}\n---\n\n` : "";
 }
 
-function renderOptionGroupsMd(
+function pushOptionGroupsMd(
   sections: string[],
   groups: readonly HelpOptionGroup[],
-  baseLevel: number,
+  level: number,
   fallbackTitle: string,
+  hasCustomHeadings: boolean,
 ): void {
   if (groups.length === 0) {
     return;
   }
-
-  const multipleGroups = hasCustomGroupHeadings(groups, [
-    "Options",
-    "Global Options",
-  ]);
-  if (multipleGroups) {
-    sections.push(heading(baseLevel, fallbackTitle));
+  if (hasCustomHeadings) {
+    sections.push(heading(level, fallbackTitle));
   }
 
+  const groupLevel = hasCustomHeadings ? level + 1 : level;
   for (const group of groups) {
-    const groupLevel = multipleGroups ? baseLevel + 1 : baseLevel;
     const tagSuffix = group.tags?.length ? ` (${group.tags.join(", ")})` : "";
     sections.push(
       heading(groupLevel, `${group.title}${tagSuffix}`),
-      [
-        "| Option | Description |",
-        "| --- | --- |",
-        ...group.items.map((opt) => {
-          const spec = inlineCodeCell(formatOptionSpec(opt));
-          const meta = formatOptionMeta(opt);
-          const desc = [
-            ...(opt.description ? [escapeCell(opt.description)] : []),
-            ...(meta.length > 0
-              ? [`_${escapeMetaCell(meta.join("; "))}_`]
-              : []),
-          ].join(" ");
-
-          return `| ${spec} | ${desc} |`;
-        }),
-      ].join("\n"),
+      markdownTable(
+        ["Option", "Description"],
+        group.items.map((opt) => [
+          inlineCodeCell(formatOptionSpec(opt)),
+          formatDescriptionCell(opt.description, formatOptionMeta(opt)),
+        ]),
+      ),
     );
   }
 }
@@ -165,6 +173,7 @@ function renderPageMarkdown(
 ): string {
   const { node, doc, fullName } = page;
   const baseLevel = options.headingLevel ?? 1;
+  const subLevel = baseLevel + 1;
   const sections: string[] = [heading(baseLevel, inlineCode(fullName))];
 
   if (doc.header.description) {
@@ -186,46 +195,42 @@ function renderPageMarkdown(
   }
 
   sections.push(
-    heading(baseLevel + 1, "Usage"),
+    heading(subLevel, "Usage"),
     codeFence(formatUsageLine(doc.usage), "sh"),
   );
 
   if (doc.arguments.length > 0) {
     sections.push(
-      heading(baseLevel + 1, "Arguments"),
-      [
-        "| Argument | Type | Default | Env | Description |",
-        "| --- | --- | --- | --- | --- |",
-        ...doc.arguments.map(
-          (arg) =>
-            `| ${inlineCodeCell(arg.token)} | ${arg.typeLabel ? inlineCodeCell(arg.typeLabel) : "—"} | ${arg.defaultText === undefined ? "—" : inlineCodeCell(arg.defaultText)} | ${arg.env ? inlineCodeCell(arg.env) : "—"} | ${arg.description ? escapeCell(arg.description) : ""} |`,
-        ),
-      ].join("\n"),
+      heading(subLevel, "Arguments"),
+      markdownTable(
+        ["Argument", "Type", "Default", "Env", "Description"],
+        doc.arguments.map((arg) => [
+          inlineCodeCell(arg.token),
+          arg.typeLabel ? inlineCodeCell(arg.typeLabel) : "—",
+          arg.defaultText === undefined ? "—" : inlineCodeCell(arg.defaultText),
+          arg.env ? inlineCodeCell(arg.env) : "—",
+          arg.description ? escapeCell(arg.description) : "",
+        ]),
+      ),
     );
   }
 
   if (doc.commandGroups.length > 0) {
-    const multipleGroups = hasCustomGroupHeadings(doc.commandGroups, [
-      "Commands",
-      "Subcommands",
-    ]);
-    if (multipleGroups) {
+    if (doc.hasCustomCommandGroups) {
       sections.push(
         heading(
-          baseLevel + 1,
+          subLevel,
           node.fullPath.length === 0 ? "Commands" : "Subcommands",
         ),
       );
     }
-
+    const groupLevel = doc.hasCustomCommandGroups ? subLevel + 1 : subLevel;
     for (const group of doc.commandGroups) {
-      const groupLevel = multipleGroups ? baseLevel + 2 : baseLevel + 1;
       sections.push(
         heading(groupLevel, group.title),
-        [
-          "| Command | Description |",
-          "| --- | --- |",
-          ...group.items.map((item) => {
+        markdownTable(
+          ["Command", "Description"],
+          group.items.map((item) => {
             const href = linkResolver?.([...node.fullPath, item.name]);
             const nameCell = href
               ? `[${inlineCodeCell(item.name)}](${href})`
@@ -234,38 +239,37 @@ function renderPageMarkdown(
               item.aliases.length > 0
                 ? ` (${item.aliases.map(inlineCodeCell).join(", ")})`
                 : "";
-            const badges = [
-              ...(item.isDefault ? ["default"] : []),
-              ...(item.deprecated
-                ? [formatDeprecationText(item.deprecated)]
-                : []),
-            ];
-            const desc = [
-              ...(item.description ? [escapeCell(item.description)] : []),
-              ...(badges.length > 0
-                ? [`_${escapeMetaCell(badges.join("; "))}_`]
-                : []),
-            ].join(" ");
 
-            return `| ${nameCell}${aliasText} | ${desc} |`;
+            return [
+              `${nameCell}${aliasText}`,
+              formatDescriptionCell(
+                item.description,
+                formatCommandBadges(item),
+              ),
+            ];
           }),
-        ].join("\n"),
+        ),
       );
     }
   }
 
-  renderOptionGroupsMd(sections, doc.optionGroups, baseLevel + 1, "Options");
-  if (doc.globalOptionGroups.length > 0) {
-    renderOptionGroupsMd(
-      sections,
-      doc.globalOptionGroups,
-      baseLevel + 1,
-      doc.optionGroups.length > 0 ? "Global Options" : "Options",
-    );
-  }
+  pushOptionGroupsMd(
+    sections,
+    doc.optionGroups,
+    subLevel,
+    "Options",
+    doc.hasCustomOptionGroups,
+  );
+  pushOptionGroupsMd(
+    sections,
+    doc.globalOptionGroups,
+    subLevel,
+    doc.optionGroups.length > 0 ? "Global Options" : "Options",
+    doc.hasCustomGlobalOptionGroups,
+  );
 
   if (doc.examples.length > 0) {
-    sections.push(heading(baseLevel + 1, "Examples"));
+    sections.push(heading(subLevel, "Examples"));
     for (const example of doc.examples) {
       if (example.description) {
         sections.push(example.description);
@@ -276,7 +280,7 @@ function renderPageMarkdown(
 
   if (doc.notes.length > 0) {
     sections.push(
-      heading(baseLevel + 1, "Notes"),
+      heading(subLevel, "Notes"),
       doc.notes.map(formatListItem).join("\n"),
     );
   }
@@ -298,22 +302,23 @@ export async function renderSingleMarkdown(
   source: DocgenSource,
   options: MarkdownOptions = {},
 ): Promise<string> {
-  const tree = await buildDocTree(source, options);
-  if (tree.pages.length === 0) {
+  const { index, pages } = await buildDocPages(source, options);
+  if (pages.length === 0) {
     return "";
   }
 
   const baseLevel = options.headingLevel ?? 1;
-  const hasRoot = tree.pages.some((p) => p.node.fullPath.length === 0);
-  const childLevel = hasRoot ? Math.min(6, baseLevel + 1) : baseLevel;
+  const childLevel = pages.some((p) => p.node.fullPath.length === 0)
+    ? Math.min(6, baseLevel + 1)
+    : baseLevel;
   const linkResolver: LinkResolver = (commandPath) => {
-    const target = tree.byKey.get(pathKey(commandPath));
+    const target = index.byKey.get(pathKey(commandPath));
 
     return target ? `#${target.markdownAnchor}` : undefined;
   };
 
-  const prefix = renderFrontmatter(tree.pages[0].doc, options.frontmatter);
-  const parts = tree.pages.map((page) =>
+  const prefix = renderFrontmatter(pages[0].doc, options.frontmatter);
+  const parts = pages.map((page) =>
     renderPageMarkdown(
       page,
       {
@@ -331,15 +336,15 @@ export async function buildMarkdownDocs(
   source: DocgenSource,
   options: MarkdownOptions = {},
 ): Promise<readonly GeneratedDocFile[]> {
-  const tree = await buildDocTree(source, options);
+  const { index, pages } = await buildDocPages(source, options);
   const extension = options.fileExtension ?? ".md";
   const linkResolver: LinkResolver = (commandPath) => {
-    const target = tree.byKey.get(pathKey(commandPath));
+    const target = index.byKey.get(pathKey(commandPath));
 
     return target ? `./${target.markdownBasename}${extension}` : undefined;
   };
 
-  return tree.pages.map((page) => ({
+  return pages.map((page) => ({
     filename: `${page.markdownBasename}${extension}`,
     commandPath: page.node.fullPath,
     content: `${renderFrontmatter(page.doc, options.frontmatter)}${renderPageMarkdown(page, options, linkResolver)}`,

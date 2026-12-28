@@ -5,12 +5,13 @@ import type {
   Cli,
   CliModel,
   CommandNode,
-  HelpCommandGroup,
+  HelpArgumentItem,
+  HelpCommandItem,
   HelpDocument,
   HelpOptionItem,
-  HelpUsage,
 } from "clerc";
 import { buildHelpDocument } from "clerc";
+import { formatDeprecationText, formatFullCommandName } from "clerc/tooling";
 
 export type DocgenSource = Cli | CliModel;
 
@@ -34,49 +35,29 @@ export interface GeneratedDocFile {
   readonly content: string;
 }
 
-export interface DocPage {
+export interface DocPageMeta {
   readonly node: CommandNode;
-  readonly doc: HelpDocument;
   readonly fullName: string;
   readonly manPageName: string;
   readonly markdownBasename: string;
   readonly markdownAnchor: string;
 }
 
-export interface DocTree {
+export interface DocPage extends DocPageMeta {
+  readonly doc: HelpDocument;
+}
+
+export interface DocIndex {
   readonly model: CliModel;
-  readonly pages: readonly DocPage[];
-  readonly byKey: ReadonlyMap<string, DocPage>;
+  readonly entries: readonly DocPageMeta[];
+  readonly byKey: ReadonlyMap<string, DocPageMeta>;
 }
 
 export const pathKey = (commandPath: readonly string[]): string =>
   commandPath.join("\0");
 
-export const formatFullCommandName = (
-  cliName: string,
-  commandPath: readonly string[],
-): string =>
-  commandPath.length > 0 ? `${cliName} ${commandPath.join(" ")}` : cliName;
-
 const resolveModel = (source: DocgenSource): CliModel =>
   "buildModel" in source ? source.buildModel() : source;
-
-function resolveNode(
-  model: CliModel,
-  commandPath: readonly string[] = [],
-): CommandNode {
-  if (commandPath.length === 0) {
-    return model.tree.root;
-  }
-  const node = model.tree.findNode(commandPath);
-  if (!node) {
-    throw new Error(
-      `Command "${commandPath.join(" ")}" was not found in CLI "${model.meta.name}".`,
-    );
-  }
-
-  return node;
-}
 
 const isVisibleNode = (node: CommandNode, options: DocgenOptions): boolean =>
   node.fullPath.length === 0 ||
@@ -108,27 +89,6 @@ function collectDocNodes(
   return nodes;
 }
 
-function filterCommandGroups(
-  model: CliModel,
-  parent: CommandNode,
-  groups: readonly HelpCommandGroup[],
-  options: DocgenOptions,
-): readonly HelpCommandGroup[] {
-  const result: HelpCommandGroup[] = [];
-  for (const group of groups) {
-    const items = group.items.filter((item) => {
-      const child = model.tree.findNode([...parent.fullPath, item.name]);
-
-      return child ? isIncludedNode(child, options) : true;
-    });
-    if (items.length > 0) {
-      result.push({ ...group, items });
-    }
-  }
-
-  return result;
-}
-
 function sanitizeSlugPart(segment: string): string {
   const cleaned = segment
     .trim()
@@ -138,15 +98,12 @@ function sanitizeSlugPart(segment: string): string {
   return !cleaned || cleaned === "." || cleaned === ".." ? "command" : cleaned;
 }
 
-function slugifyHeading(text: string): string {
-  const slug = text
+const slugifyHeading = (text: string): string =>
+  text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, "")
     .trim()
-    .replace(/\s+/g, "-");
-
-  return slug || "command";
-}
+    .replace(/\s+/g, "-") || "command";
 
 const rawManPageName = (cliName: string, commandPath: readonly string[]) =>
   [cliName, ...commandPath].map(sanitizeSlugPart).join("-");
@@ -200,35 +157,10 @@ function allocateUniqueAnchors(
   });
 }
 
-async function buildFilteredHelpDocument(
-  model: CliModel,
-  node: CommandNode,
-  options: DocgenOptions,
-): Promise<HelpDocument> {
-  const raw = await buildHelpDocument(model, node);
-  const commandGroups = filterCommandGroups(
-    model,
-    node,
-    raw.commandGroups,
-    options,
-  );
-  const usage: HelpUsage = {
-    ...raw.usage,
-    subcommand:
-      commandGroups.length === 0
-        ? "none"
-        : node.command?.run || node.defaultChild
-          ? "optional"
-          : "required",
-  };
-
-  return { ...raw, usage, commandGroups };
-}
-
-export async function buildDocTree(
+export function buildDocIndex(
   source: DocgenSource,
   options: DocgenOptions = {},
-): Promise<DocTree> {
+): DocIndex {
   const model = resolveModel(source);
   const nodes = collectDocNodes(model, options);
   const fullNames = nodes.map((n) =>
@@ -241,13 +173,9 @@ export async function buildDocTree(
     nodes.map((n) => rawMarkdownBasename(n.fullPath)),
   );
   const markdownAnchors = allocateUniqueAnchors(fullNames.map(slugifyHeading));
-  const docs = await Promise.all(
-    nodes.map((node) => buildFilteredHelpDocument(model, node, options)),
-  );
 
-  const pages: DocPage[] = nodes.map((node, i) => ({
+  const entries: DocPageMeta[] = nodes.map((node, i) => ({
     node,
-    doc: docs[i],
     fullName: fullNames[i],
     manPageName: manPageNames[i],
     markdownBasename: markdownBasenames[i],
@@ -256,106 +184,102 @@ export async function buildDocTree(
 
   return {
     model,
-    pages,
-    byKey: new Map(pages.map((p) => [pathKey(p.node.fullPath), p])),
+    entries,
+    byKey: new Map(
+      entries.map((entry) => [pathKey(entry.node.fullPath), entry]),
+    ),
   };
+}
+
+const loadDocPage = async (
+  model: CliModel,
+  meta: DocPageMeta,
+  options: DocgenOptions,
+): Promise<DocPage> => ({
+  ...meta,
+  doc: await buildHelpDocument(model, meta.node, {
+    filter: (child) => isIncludedNode(child, options),
+  }),
+});
+
+export async function buildDocPages(
+  source: DocgenSource,
+  options: DocgenOptions = {},
+): Promise<{ readonly index: DocIndex; readonly pages: readonly DocPage[] }> {
+  const index = buildDocIndex(source, options);
+  const pages = await Promise.all(
+    index.entries.map((entry) => loadDocPage(index.model, entry, options)),
+  );
+
+  return { index, pages };
 }
 
 export async function resolveDocPage(
   source: DocgenSource,
   commandPath: readonly string[] = [],
   options: DocgenOptions = {},
-): Promise<{ readonly tree: DocTree; readonly page: DocPage }> {
+): Promise<{ readonly index: DocIndex; readonly page: DocPage }> {
   const model = resolveModel(source);
-  const node = resolveNode(model, commandPath);
-  const tree = await buildDocTree(model, options);
-  const existing = tree.byKey.get(pathKey(node.fullPath));
-  if (existing) {
-    return { tree, page: existing };
+  const node =
+    commandPath.length === 0
+      ? model.tree.root
+      : model.tree.findNode(commandPath);
+  if (!node) {
+    throw new Error(
+      `Command "${commandPath.join(" ")}" was not found in CLI "${model.meta.name}".`,
+    );
   }
 
+  const index = buildDocIndex(model, options);
   const fullName = formatFullCommandName(model.meta.name, node.fullPath);
-
-  return {
-    tree,
-    page: {
-      node,
-      doc: await buildFilteredHelpDocument(model, node, options),
-      fullName,
-      manPageName: rawManPageName(model.meta.name, node.fullPath),
-      markdownBasename: rawMarkdownBasename(node.fullPath),
-      markdownAnchor: slugifyHeading(fullName),
-    },
+  const meta: DocPageMeta = index.byKey.get(pathKey(node.fullPath)) ?? {
+    node,
+    fullName,
+    manPageName: rawManPageName(model.meta.name, node.fullPath),
+    markdownBasename: rawMarkdownBasename(node.fullPath),
+    markdownAnchor: slugifyHeading(fullName),
   };
-}
 
-export function formatUsageLine(usage: HelpUsage): string {
-  const parts = [usage.command];
-  if (usage.subcommand === "required") {
-    parts.push("<command>");
-  } else if (usage.subcommand === "optional") {
-    parts.push("[command]");
-  }
-  if (usage.hasOptions) {
-    parts.push("[options]");
-  }
-  for (const arg of usage.args) {
-    parts.push(arg.text);
-  }
-
-  return parts.join(" ");
+  return { index, page: await loadDocPage(model, meta, options) };
 }
 
 export function formatOptionSpec(opt: HelpOptionItem): string {
-  const names = [
+  const spec = [
     ...(opt.short ? [`-${opt.short}`] : []),
     opt.negatedName ?? opt.longName,
     ...opt.aliases,
-  ];
-  let spec = names.join(", ");
-  if (opt.placeholder) {
-    spec += opt.optionalValue ? `[=${opt.placeholder}]` : ` ${opt.placeholder}`;
-  }
+  ].join(", ");
 
-  return spec;
+  return opt.placeholder
+    ? `${spec}${opt.optionalValue ? `[=${opt.placeholder}]` : ` ${opt.placeholder}`}`
+    : spec;
 }
 
-export function formatDeprecationText(deprecated?: boolean | string): string {
-  if (!deprecated) {
-    return "";
-  }
+export const formatArgumentMeta = (
+  arg: HelpArgumentItem,
+): readonly string[] => [
+  ...(arg.typeLabel ? [arg.typeLabel] : []),
+  ...(arg.defaultText === undefined ? [] : [`default: ${arg.defaultText}`]),
+  ...(arg.env ? [`env: ${arg.env}`] : []),
+];
 
-  return typeof deprecated === "string"
-    ? `deprecated: ${deprecated}`
-    : "deprecated";
+export function formatCommandBadges(item: HelpCommandItem): readonly string[] {
+  const dep = formatDeprecationText(item.deprecated);
+
+  return [...(item.isDefault ? ["default"] : []), ...(dep ? [dep] : [])];
 }
 
 export function formatOptionMeta(opt: HelpOptionItem): readonly string[] {
-  const tags: string[] = [];
-  if (opt.required) {
-    tags.push("required");
-  }
-  if (opt.defaultText !== undefined) {
-    tags.push(`default: ${opt.defaultText}`);
-  }
-  if (opt.env) {
-    tags.push(`env: ${opt.env}`);
-  }
-  if (opt.constraints) {
-    tags.push(...opt.constraints);
-  }
   const dep = formatDeprecationText(opt.deprecated);
-  if (dep) {
-    tags.push(dep);
-  }
 
-  return tags;
+  return [
+    ...(opt.required ? ["required"] : []),
+    ...(opt.defaultText === undefined ? [] : [`default: ${opt.defaultText}`]),
+    ...(opt.env ? [`env: ${opt.env}`] : []),
+    ...(opt.constraints ?? []),
+    ...(dep ? [dep] : []),
+  ];
 }
-
-export const hasCustomGroupHeadings = (
-  groups: readonly { readonly title: string }[],
-  defaultTitles: readonly string[],
-): boolean => groups.length > 1 || !defaultTitles.includes(groups[0].title);
 
 export async function writeDocFiles(
   files: readonly GeneratedDocFile[],

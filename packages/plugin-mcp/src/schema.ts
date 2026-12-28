@@ -4,13 +4,14 @@ import type {
 } from "@modelcontextprotocol/server";
 import { fromJsonSchema } from "@modelcontextprotocol/server";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
-import type {
-  ArgDescriptor,
-  CliModel,
-  CommandNode,
-  FlagDescriptor,
-} from "clerc";
-import { IMPLICIT_FLAG_VALUE, toArgv as serializeArgv } from "clerc";
+import type { CliModel, CommandNode, FlagDescriptor } from "clerc";
+import {
+  IMPLICIT_FLAG_VALUE,
+  isStandardSchema,
+  readStandardJsonSchema,
+  safeStringify,
+  toArgv,
+} from "clerc/tooling";
 
 import type { McpFieldSchema } from "./types";
 
@@ -25,74 +26,34 @@ export interface CommandSchema {
 
 const validator = new AjvJsonSchemaValidator();
 
-const isExposedArg = (arg: ArgDescriptor): boolean =>
-  arg.meta?.mcp?.enabled ?? true;
-
-const isStandardSchemaWithJson = (
-  value: unknown,
-): value is StandardSchemaWithJSON =>
-  typeof value === "object" &&
-  value !== null &&
-  "~standard" in value &&
-  typeof (value as StandardSchemaWithJSON)["~standard"]?.jsonSchema?.input ===
-    "function";
-
-function stripSchemaKeyword(schema: JsonSchema): JsonSchema {
-  const { $schema: _, ...rest } = schema;
-
-  return rest;
-}
-
-function readJsonSchemaSafe(toJsonSchema: () => JsonSchema): JsonSchema {
-  try {
-    return stripSchemaKeyword(toJsonSchema());
-  } catch {
-    return { type: "string" };
-  }
-}
-
-function formatDefault(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
-}
-
 function resolveFieldSchema(
   override: McpFieldSchema | undefined,
   fallback: () => JsonSchema,
   description: string,
 ): JsonSchema {
-  const base =
-    override === undefined
-      ? fallback()
-      : isStandardSchemaWithJson(override)
-        ? readJsonSchemaSafe(() =>
-            override["~standard"].jsonSchema.input({
-              target: "draft-2020-12",
-            }),
-          )
-        : stripSchemaKeyword(override);
+  let base: JsonSchema;
+  if (override === undefined) {
+    base = fallback();
+  } else if ("~standard" in override) {
+    base = isStandardSchema(override)
+      ? readStandardJsonSchema(override)
+      : { type: "string" };
+  } else {
+    const { $schema: _, ...rest } = override;
+    base = rest;
+  }
 
   return description && base.description === undefined
     ? { ...base, description }
     : base;
 }
 
-const buildArgField = (arg: ArgDescriptor): JsonSchema =>
-  resolveFieldSchema(
-    arg.meta?.mcp?.schema,
-    () => readJsonSchemaSafe(arg.toJsonSchema),
-    arg.description ?? "",
-  );
-
 function buildFlagField(flag: FlagDescriptor): JsonSchema {
   const value = flag.default;
   const hasDefault = value !== undefined && typeof value !== "function";
   const description = [
     flag.description,
-    hasDefault ? `(default: ${formatDefault(value)})` : undefined,
+    hasDefault ? `(default: ${safeStringify(value)})` : undefined,
   ]
     .filter(Boolean)
     .join(" ");
@@ -100,7 +61,7 @@ function buildFlagField(flag: FlagDescriptor): JsonSchema {
   return resolveFieldSchema(
     flag.meta?.mcp?.schema,
     () => {
-      const base = readJsonSchemaSafe(flag.toJsonSchema);
+      const base = flag.toJsonSchema();
 
       return flag.implicitValue === undefined
         ? base
@@ -115,6 +76,11 @@ export function buildCommandSchema(
   node: CommandNode,
   flags: readonly FlagDescriptor[],
 ): CommandSchema {
+  const exposedArgs = node.args.filter((arg) => arg.meta?.mcp?.enabled ?? true);
+  const visibleFlags = flags.filter(
+    (flag) => flag.meta?.mcp?.enabled ?? !flag.hidden,
+  );
+  const passesRest = node.command?.stopParsing !== undefined;
   const properties: Record<string, JsonSchema> = {};
   const required: string[] = [];
 
@@ -135,19 +101,17 @@ export function buildCommandSchema(
     }
   }
 
-  for (const arg of node.args) {
-    if (isExposedArg(arg)) {
-      define(
-        arg.name,
-        buildArgField(arg),
-        arg.isRequired && arg.env === undefined,
-      );
-    }
+  for (const arg of exposedArgs) {
+    define(
+      arg.name,
+      resolveFieldSchema(
+        arg.meta?.mcp?.schema,
+        arg.toJsonSchema,
+        arg.description ?? "",
+      ),
+      arg.isRequired && arg.env === undefined,
+    );
   }
-
-  const visibleFlags = flags.filter(
-    (flag) => flag.meta?.mcp?.enabled ?? !flag.hidden,
-  );
   for (const flag of visibleFlags) {
     define(
       flag.name,
@@ -155,8 +119,6 @@ export function buildCommandSchema(
       flag.required && flag.env === undefined,
     );
   }
-
-  const passesRest = node.command?.stopParsing !== undefined;
   if (passesRest) {
     define(
       "rest",
@@ -169,21 +131,18 @@ export function buildCommandSchema(
     );
   }
 
-  const jsonSchema = {
+  const jsonSchema: JsonSchemaType = {
     type: "object",
     properties,
     additionalProperties: false,
     ...(required.length > 0 ? { required } : {}),
-  } as JsonSchemaType;
+  };
 
   return {
     inputSchema: fromJsonSchema<ToolInput>(jsonSchema, validator),
     toArgv(input) {
       const args: Record<string, unknown> = {};
-      for (const arg of node.args) {
-        if (!isExposedArg(arg)) {
-          continue;
-        }
+      for (const arg of exposedArgs) {
         const value = input[arg.name];
         if (value !== undefined && value !== null) {
           args[arg.name] = value;
@@ -206,14 +165,15 @@ export function buildCommandSchema(
         flagValues[flag.name] = value;
       }
 
-      return [
-        ...serializeArgv(model, {
-          commandPath: node.fullPath,
-          args,
-          flags: flagValues,
-        }),
-        ...(passesRest ? ((input.rest as string[] | undefined) ?? []) : []),
-      ];
+      const argv = toArgv(model, {
+        commandPath: node.fullPath,
+        args,
+        flags: flagValues,
+      });
+
+      return passesRest && Array.isArray(input.rest)
+        ? [...argv, ...(input.rest as string[])]
+        : argv;
     },
   };
 }

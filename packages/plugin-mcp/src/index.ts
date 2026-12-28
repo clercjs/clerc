@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 
-import type { McpServer } from "@modelcontextprotocol/server";
 import type { Command } from "clerc";
 import { command } from "clerc";
 
@@ -31,9 +30,6 @@ export type { McpCommandMeta, McpFieldMeta, McpFieldSchema, McpOptions };
 const PARENT_ONLY_EXEC_ARG_RE = /^--(?:inspect|watch)/;
 
 function resolveDefaultBin(): string[] {
-  if (typeof process === "undefined") {
-    return ["node"];
-  }
   const [, script] = process.argv;
   const execArgv = process.execArgv.filter(
     (arg) => !PARENT_ONLY_EXEC_ARG_RE.test(arg),
@@ -44,28 +40,32 @@ function resolveDefaultBin(): string[] {
     : [process.execPath];
 }
 
-function formatClientConfig(options: {
-  readonly name: string;
-  readonly bin: readonly string[];
+interface ClientConfigFlags {
   readonly http: boolean;
   readonly port: number;
   readonly cwd: string | undefined;
   readonly include: readonly string[];
   readonly exclude: readonly string[];
   readonly readOnly: boolean;
-}): string {
+}
+
+function formatClientConfig(
+  name: string,
+  bin: readonly string[],
+  flags: ClientConfigFlags,
+): string {
   const args = [
     "mcp",
-    ...(options.cwd === undefined ? [] : [`--cwd=${resolve(options.cwd)}`]),
-    ...options.include.map((commandName) => `--include=${commandName}`),
-    ...options.exclude.map((commandName) => `--exclude=${commandName}`),
-    ...(options.readOnly ? ["--read-only"] : []),
+    ...(flags.cwd === undefined ? [] : [`--cwd=${resolve(flags.cwd)}`]),
+    ...flags.include.map((commandName) => `--include=${commandName}`),
+    ...flags.exclude.map((commandName) => `--exclude=${commandName}`),
+    ...(flags.readOnly ? ["--read-only"] : []),
   ];
-  const server = options.http
-    ? { type: "http", url: `http://127.0.0.1:${options.port}/mcp` }
-    : { command: options.bin[0], args: [...options.bin.slice(1), ...args] };
+  const server = flags.http
+    ? { type: "http", url: `http://127.0.0.1:${flags.port}/mcp` }
+    : { command: bin[0], args: [...bin.slice(1), ...args] };
 
-  return JSON.stringify({ mcpServers: { [options.name]: server } }, null, 2);
+  return JSON.stringify({ mcpServers: { [name]: server } }, null, 2);
 }
 
 export const mcp = (options: McpOptions = {}): Command =>
@@ -107,34 +107,19 @@ export const mcp = (options: McpOptions = {}): Command =>
     meta: { mcp: { enabled: false } },
     async run({ flags, model, terminal }) {
       const bin = options.bin ?? resolveDefaultBin();
-      const { include, exclude } = flags;
 
       if (flags.printConfig) {
         terminal.stdout.writeLine(
-          formatClientConfig({
-            name: model.meta.name,
-            bin,
-            http: flags.http,
-            port: flags.port,
-            cwd: flags.cwd,
-            include,
-            exclude,
-            readOnly: flags.readOnly,
-          }),
+          formatClientConfig(model.meta.name, bin, flags),
         );
 
         return;
       }
 
-      const tools = createTools(model, options, {
-        include,
-        exclude,
-        readOnly: flags.readOnly,
-      });
+      const tools = createTools(model, options, flags);
       const execute = (argv: string[], signal: AbortSignal) =>
         spawnCommand(bin, argv, { cwd: flags.cwd, env: options.env, signal });
-      const factory = async (): Promise<McpServer> =>
-        createServer(model, tools, options, execute);
+      const factory = () => createServer(model, tools, options, execute);
 
       await (flags.http
         ? serveHttp(factory, flags.port, (url) =>

@@ -1,18 +1,19 @@
-import type { HelpArgumentItem, HelpDocument, HelpOptionGroup } from "clerc";
+import type { HelpDocument, HelpOptionGroup } from "clerc";
+import { formatDeprecationText } from "clerc/tooling";
 
 import type {
+  DocIndex,
   DocPage,
-  DocTree,
   DocgenOptions,
   DocgenSource,
   GeneratedDocFile,
 } from "./shared";
 import {
-  buildDocTree,
-  formatDeprecationText,
+  buildDocPages,
+  formatArgumentMeta,
+  formatCommandBadges,
   formatOptionMeta,
   formatOptionSpec,
-  hasCustomGroupHeadings,
   pathKey,
   resolveDocPage,
   writeDocFiles,
@@ -69,47 +70,6 @@ const roffBlock = (text: string): string =>
 const roffMacroArg = (text: string): string =>
   `"${roffInline(text).trim().replace(/"/g, '""')}"`;
 
-function formatArgumentMeta(arg: HelpArgumentItem): readonly string[] {
-  const tags: string[] = [];
-  if (arg.typeLabel) {
-    tags.push(arg.typeLabel);
-  }
-  if (arg.defaultText !== undefined) {
-    tags.push(`default: ${arg.defaultText}`);
-  }
-  if (arg.env) {
-    tags.push(`env: ${arg.env}`);
-  }
-
-  return tags;
-}
-
-function collectEnvVars(doc: HelpDocument) {
-  const seen = new Set<string>();
-  const entries: { env: string; target: string; description?: string }[] = [];
-  function add(
-    env: string | undefined,
-    target: string,
-    description?: string,
-  ): void {
-    if (env && !seen.has(env)) {
-      seen.add(env);
-      entries.push({ env, target, description });
-    }
-  }
-
-  for (const arg of doc.arguments) {
-    add(arg.env, arg.token, arg.description);
-  }
-  for (const group of [...doc.optionGroups, ...doc.globalOptionGroups]) {
-    for (const opt of group.items) {
-      add(opt.env, opt.longName, opt.description);
-    }
-  }
-
-  return entries;
-}
-
 function formatRoffUsage(doc: HelpDocument): string {
   const parts = [`\\fB${roffInline(doc.usage.command)}\\fR`];
   if (doc.usage.subcommand === "required") {
@@ -137,32 +97,24 @@ function pushTaggedTerm(
   description: string | undefined,
   meta: readonly string[],
 ): void {
-  lines.push(".TP", term);
-  const body: string[] = [];
-  if (description) {
-    body.push(roffBlock(description));
-  }
-  if (meta.length > 0) {
-    body.push(roffBlock(`[${meta.join("; ")}]`));
-  }
-  lines.push(body.length > 0 ? body.join("\n") : "\\&");
+  const body = [
+    ...(description ? [roffBlock(description)] : []),
+    ...(meta.length > 0 ? [roffBlock(`[${meta.join("; ")}]`)] : []),
+  ];
+  lines.push(".TP", term, body.length > 0 ? body.join("\n") : "\\&");
 }
 
-function renderOptionGroupsRoff(
+function pushOptionGroupsRoff(
   lines: string[],
   groups: readonly HelpOptionGroup[],
   sectionTitle: string,
+  useSubheadings: boolean,
 ): void {
   if (groups.length === 0) {
     return;
   }
 
   lines.push(`.SH ${sectionTitle}`);
-  const useSubheadings = hasCustomGroupHeadings(groups, [
-    "Options",
-    "Global Options",
-  ]);
-
   for (const group of groups) {
     if (useSubheadings || group.tags?.length) {
       const suffix = group.tags?.length ? ` (${group.tags.join(", ")})` : "";
@@ -179,8 +131,29 @@ function renderOptionGroupsRoff(
   }
 }
 
+function collectEnvVars(doc: HelpDocument) {
+  const seen = new Set<string>();
+  const entries: { env: string; target: string; description?: string }[] = [];
+  function add(env: string | undefined, target: string, description?: string) {
+    if (env && !seen.has(env)) {
+      seen.add(env);
+      entries.push({ env, target, description });
+    }
+  }
+  for (const arg of doc.arguments) {
+    add(arg.env, arg.token, arg.description);
+  }
+  for (const group of [...doc.optionGroups, ...doc.globalOptionGroups]) {
+    for (const opt of group.items) {
+      add(opt.env, opt.longName, opt.description);
+    }
+  }
+
+  return entries;
+}
+
 function renderPageMan(
-  tree: DocTree,
+  index: DocIndex,
   page: DocPage,
   options: ManOptions,
 ): string {
@@ -190,13 +163,10 @@ function renderPageMan(
   const sourceLabel =
     options.source ??
     [doc.header.name, doc.header.version].filter(Boolean).join(" ");
-  const manual = options.manual ?? "User Commands";
-  const summary = doc.header.description
-    ? doc.header.description.replace(/\s+/g, " ").trim()
-    : "";
+  const summary = doc.header.description?.replace(/\s+/g, " ").trim() ?? "";
 
   const lines: string[] = [
-    `.TH ${roffMacroArg(manPageName.toUpperCase())} ${roffMacroArg(String(section))} ${roffMacroArg(date)} ${roffMacroArg(sourceLabel)} ${roffMacroArg(manual)}`,
+    `.TH ${roffMacroArg(manPageName.toUpperCase())} ${roffMacroArg(String(section))} ${roffMacroArg(date)} ${roffMacroArg(sourceLabel)} ${roffMacroArg(options.manual ?? "User Commands")}`,
     ".SH NAME",
     summary
       ? `${roffLine(manPageName)} \\- ${roffText(summary)}`
@@ -205,19 +175,16 @@ function renderPageMan(
     formatRoffUsage(doc),
   ];
 
-  const descParts: string[] = [];
-  if (doc.header.description) {
-    descParts.push(roffBlock(doc.header.description));
-  }
-  if (doc.header.aliases.length > 0) {
-    descParts.push(
-      `Aliases: ${doc.header.aliases.map((a) => `\\fB${roffInline(a)}\\fR`).join(", ")}`,
-    );
-  }
   const cmdDeprecation = formatDeprecationText(node.command?.deprecated);
-  if (cmdDeprecation) {
-    descParts.push(`\\fBNote:\\fR ${roffBlock(cmdDeprecation)}.`);
-  }
+  const descParts = [
+    ...(doc.header.description ? [roffBlock(doc.header.description)] : []),
+    ...(doc.header.aliases.length > 0
+      ? [
+          `Aliases: ${doc.header.aliases.map((a) => `\\fB${roffInline(a)}\\fR`).join(", ")}`,
+        ]
+      : []),
+    ...(cmdDeprecation ? [`\\fBNote:\\fR ${roffBlock(cmdDeprecation)}.`] : []),
+  ];
   if (descParts.length > 0) {
     lines.push(".SH DESCRIPTION", descParts.join("\n.PP\n"));
   }
@@ -238,47 +205,47 @@ function renderPageMan(
     lines.push(
       `.SH ${node.fullPath.length === 0 ? "COMMANDS" : "SUBCOMMANDS"}`,
     );
-    const useSubheadings = hasCustomGroupHeadings(doc.commandGroups, [
-      "Commands",
-      "Subcommands",
-    ]);
-
     for (const group of doc.commandGroups) {
-      if (useSubheadings) {
+      if (doc.hasCustomCommandGroups) {
         lines.push(`.SS ${roffMacroArg(group.title)}`);
       }
       for (const item of group.items) {
         const names = [item.name, ...item.aliases]
           .map((n) => `\\fB${roffInline(n)}\\fR`)
           .join(", ");
-        const badges = [
-          ...(item.isDefault ? ["default"] : []),
-          ...(item.deprecated ? [formatDeprecationText(item.deprecated)] : []),
-        ];
-        pushTaggedTerm(lines, names, item.description, badges);
+        pushTaggedTerm(
+          lines,
+          names,
+          item.description,
+          formatCommandBadges(item),
+        );
       }
     }
   }
 
-  renderOptionGroupsRoff(lines, doc.optionGroups, "OPTIONS");
-  if (doc.globalOptionGroups.length > 0) {
-    renderOptionGroupsRoff(
-      lines,
-      doc.globalOptionGroups,
-      doc.optionGroups.length > 0 ? "GLOBAL OPTIONS" : "OPTIONS",
-    );
-  }
+  pushOptionGroupsRoff(
+    lines,
+    doc.optionGroups,
+    "OPTIONS",
+    doc.hasCustomOptionGroups,
+  );
+  pushOptionGroupsRoff(
+    lines,
+    doc.globalOptionGroups,
+    doc.optionGroups.length > 0 ? "GLOBAL OPTIONS" : "OPTIONS",
+    doc.hasCustomGlobalOptionGroups,
+  );
 
   const envVars = collectEnvVars(doc);
   if (envVars.length > 0) {
     lines.push(".SH ENVIRONMENT");
-    for (const envEntry of envVars) {
+    for (const { env, target, description } of envVars) {
       lines.push(
         ".TP",
-        `\\fB${roffInline(envEntry.env)}\\fR`,
-        envEntry.description
-          ? `${roffBlock(envEntry.description)} (binds to \\fB${roffInline(envEntry.target)}\\fR)`
-          : `Fallback value for \\fB${roffInline(envEntry.target)}\\fR.`,
+        `\\fB${roffInline(env)}\\fR`,
+        description
+          ? `${roffBlock(description)} (binds to \\fB${roffInline(target)}\\fR)`
+          : `Fallback value for \\fB${roffInline(target)}\\fR.`,
       );
     }
   }
@@ -307,17 +274,13 @@ function renderPageMan(
     }
   }
 
-  const seeAlso: string[] = [];
-  const related = [
+  const seeAlso = [
     ...(node.parent ? [node.parent] : []),
-    ...tree.model.tree.listVisibleChildren(node),
-  ];
-  for (const rel of related) {
-    const target = tree.byKey.get(pathKey(rel.fullPath));
-    if (target) {
-      seeAlso.push(`\\fB${roffInline(target.manPageName)}\\fR(${section})`);
-    }
-  }
+    ...index.model.tree.listVisibleChildren(node),
+  ]
+    .map((rel) => index.byKey.get(pathKey(rel.fullPath)))
+    .filter((target): target is NonNullable<typeof target> => Boolean(target))
+    .map((target) => `\\fB${roffInline(target.manPageName)}\\fR(${section})`);
   if (options.homepage) {
     seeAlso.push(roffLine(options.homepage.replace(/[\r\n]+/g, " ").trim()));
   }
@@ -340,22 +303,22 @@ export async function renderManPage(
   commandPath: readonly string[] = [],
   options: ManOptions = {},
 ): Promise<string> {
-  const { tree, page } = await resolveDocPage(source, commandPath, options);
+  const { index, page } = await resolveDocPage(source, commandPath, options);
 
-  return renderPageMan(tree, page, options);
+  return renderPageMan(index, page, options);
 }
 
 export async function buildManPages(
   source: DocgenSource,
   options: ManOptions = {},
 ): Promise<readonly GeneratedDocFile[]> {
-  const tree = await buildDocTree(source, options);
+  const { index, pages } = await buildDocPages(source, options);
   const section = options.section ?? 1;
 
-  return tree.pages.map((page) => ({
+  return pages.map((page) => ({
     filename: `${page.manPageName}.${section}`,
     commandPath: page.node.fullPath,
-    content: renderPageMan(tree, page, options),
+    content: renderPageMan(index, page, options),
   }));
 }
 
