@@ -110,6 +110,7 @@ export function createLoggerSpinner(params: {
   readonly options?: SpinnerOptions;
   readonly theme: Theme;
   readonly unicode: boolean;
+  readonly write: (text: string) => void;
   readonly shouldLogInfo: () => boolean;
   readonly canAnimate: () => boolean;
   readonly formatScope: () => string;
@@ -119,6 +120,7 @@ export function createLoggerSpinner(params: {
     options,
     theme,
     unicode,
+    write,
     shouldLogInfo,
     canAnimate,
     formatScope,
@@ -153,14 +155,14 @@ export function createLoggerSpinner(params: {
         : scopePrefix.trimEnd();
     const suffix =
       indicator === "timer" ? ` ${theme.muted(formatElapsed(startedAt))}` : "";
-    process.stdout.write(`${CLEAR_LINE}${styledFrame} ${body}${suffix}`);
+    write(`${CLEAR_LINE}${styledFrame} ${body}${suffix}`);
   }
 
   function finish(): void {
     if (timer) {
       clearInterval(timer);
       timer = undefined;
-      process.stdout.write(`${CLEAR_LINE}${SHOW_CURSOR}`);
+      write(`${CLEAR_LINE}${SHOW_CURSOR}`);
     }
     abortCleanup?.();
     abortCleanup = undefined;
@@ -180,7 +182,7 @@ export function createLoggerSpinner(params: {
       if (canAnimate()) {
         frameIndex = 0;
         startedAt = Date.now();
-        process.stdout.write(HIDE_CURSOR);
+        write(HIDE_CURSOR);
         renderFrame();
         timer = setInterval(renderFrame, delay);
         timer.unref?.();

@@ -71,7 +71,8 @@ describe("CommandTree", () => {
         seed          Seed database
 
       OPTIONS
-        -h, --help    Show help"
+        -h, --help    Show help
+      "
     `);
 
     const typoTerm = createMemoryTerminal();
@@ -83,7 +84,8 @@ describe("CommandTree", () => {
 
         tip a similar command exists: 'db migrate'
 
-            For more information, try 'test db --help'."
+            For more information, try 'test db --help'.
+      "
     `);
   });
 
@@ -247,13 +249,14 @@ describe("CommandTree", () => {
 
         tip a similar command exists: 'build'
 
-            For more information, try 'vite --help'."
+            For more information, try 'vite --help'.
+      "
     `);
 
     term.clear();
     await noArgCli.run(["--version"], { terminal: term });
 
-    expect(term.stdoutText()).toBe("vite v1.0.0");
+    expect(term.stdoutText()).toBe("vite v1.0.0\n");
 
     term.clear();
     await noArgCli.run(["--help"], { terminal: term });
@@ -272,7 +275,8 @@ describe("CommandTree", () => {
 
       OPTIONS
         -V, --version   Show version
-        -h, --help      Show help"
+        -h, --help      Show help
+      "
     `);
 
     const dirEvents: string[] = [];
@@ -399,7 +403,7 @@ describe("CommandTree", () => {
     term.clear();
     await stopCli.run(["--version"], { terminal: term });
 
-    expect(term.stdoutText()).toBe("acme v1.0.0");
+    expect(term.stdoutText()).toBe("acme v1.0.0\n");
 
     // Leading --version / -V before a subcommand prints version cleanly
     term.clear();
@@ -408,7 +412,7 @@ describe("CommandTree", () => {
     });
 
     expect(preVerRes).toEqual({ ok: true, exitCode: 0 });
-    expect(term.stdoutText()).toBe("acme v1.0.0");
+    expect(term.stdoutText()).toBe("acme v1.0.0\n");
 
     term.clear();
     const preShortVerRes = await shortValCli.run(["-V", "build"], {
@@ -416,7 +420,7 @@ describe("CommandTree", () => {
     });
 
     expect(preShortVerRes).toEqual({ ok: true, exitCode: 0 });
-    expect(term.stdoutText()).toBe("acme v1.0.0");
+    expect(term.stdoutText()).toBe("acme v1.0.0\n");
 
     // Reusable Command mounted as default under two namespaces
     const sharedRuns: string[] = [];

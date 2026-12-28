@@ -1,4 +1,3 @@
-import { WriteStream } from "node:tty";
 import { styleText } from "node:util";
 
 export type StyleFormat = Parameters<typeof styleText>[0];
@@ -90,37 +89,4 @@ export function createTheme(
   }
 
   return buildTheme(true, merged as unknown as ThemeStyleMap);
-}
-
-export function detectColor(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  isTTY = Boolean(process.stdout.isTTY),
-): boolean {
-  if (!isTTY && env.FORCE_COLOR === undefined && env.CI === undefined) {
-    return false;
-  }
-
-  return WriteStream.prototype.hasColors(
-    isTTY && !env.TERM ? { ...env, TERM: "xterm-256color" } : env,
-  );
-}
-
-export function detectUnicode(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
-  if (process.platform !== "win32") {
-    return env.TERM !== "linux";
-  }
-
-  return (
-    Boolean(env.CI) ||
-    Boolean(env.WT_SESSION) ||
-    Boolean(env.TERMINUS_SUBLIME) ||
-    env.ConEmuTask === "{cmd::Cmder}" ||
-    env.TERM_PROGRAM === "Terminus-Sublime" ||
-    env.TERM_PROGRAM === "vscode" ||
-    env.TERM === "xterm-256color" ||
-    env.TERM === "alacritty" ||
-    env.TERMINAL_EMULATOR === "JetBrains-JediTerm"
-  );
 }

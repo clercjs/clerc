@@ -23,7 +23,8 @@ describe("built-in strict flags & verbosity() middleware", () => {
             --output <string>
 
       GLOBAL OPTIONS
-        -h, --help              Show help"
+        -h, --help              Show help
+      "
     `);
 
     terminal.clear();
@@ -36,7 +37,8 @@ describe("built-in strict flags & verbosity() middleware", () => {
 
         tip a similar option exists: '--output'
 
-            For more information, try 'test build --help'."
+            For more information, try 'test build --help'.
+      "
     `);
   });
 
@@ -83,9 +85,15 @@ describe("built-in strict flags & verbosity() middleware", () => {
     await app.run(["check"], { terminal });
 
     expect(seenFlags).toEqual({ quiet: false, verbose: 0 });
-    expect(terminal.stdoutText()).toMatchInlineSnapshot(`" info info-msg"`);
+    expect(terminal.stdoutText()).toMatchInlineSnapshot(`
+      " info info-msg
+      "
+    `);
     expect(terminal.stderrText()).toMatchInlineSnapshot(
-      `" warn Command 'check' is deprecated: old command"`,
+      `
+      " warn Command 'check' is deprecated: old command
+      "
+    `,
     );
 
     terminal.clear();
@@ -95,7 +103,8 @@ describe("built-in strict flags & verbosity() middleware", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "debug mw-debug
        info info-msg
-      debug debug-msg"
+      debug debug-msg
+      "
     `);
 
     terminal.clear();

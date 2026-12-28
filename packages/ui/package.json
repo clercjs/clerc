@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "@clack/core": "catalog:cli",
+    "@clerc/terminal": "workspace:*",
     "@clerc/theme": "workspace:*",
     "fast-string-width": "catalog:cli"
   }

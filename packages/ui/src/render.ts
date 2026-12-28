@@ -1,8 +1,9 @@
 import type { Readable, Writable } from "node:stream";
 
 import type { State } from "@clack/core";
+import { detectColor, detectUnicode } from "@clerc/terminal";
 import type { Theme } from "@clerc/theme";
-import { createTheme, detectColor, detectUnicode } from "@clerc/theme";
+import { createTheme } from "@clerc/theme";
 
 import { LOG_GUTTER, formatLabel } from "./format";
 

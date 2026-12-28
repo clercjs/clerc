@@ -1,5 +1,11 @@
+import type { TerminalStream } from "@clerc/terminal";
+import {
+  createTerminalStream,
+  detectColor,
+  detectUnicode,
+} from "@clerc/terminal";
 import type { Theme } from "@clerc/theme";
-import { createTheme, detectColor, detectUnicode } from "@clerc/theme";
+import { createTheme } from "@clerc/theme";
 
 import {
   KIND_META,
@@ -17,7 +23,6 @@ import type {
   LogLevel,
   LogMethods,
   Logger,
-  LoggerTerminal,
 } from "./types";
 import { createLoggerSpinner, renderBoxLines } from "./widgets";
 
@@ -30,7 +35,6 @@ export type {
   LogMethods,
   Logger,
   LoggerOptions,
-  LoggerTerminal,
   SpinnerHandle,
   SpinnerOptions,
   TaskSpinner,
@@ -49,7 +53,10 @@ interface SharedLoggerState {
 }
 
 interface LoggerConfig {
-  readonly terminal: LoggerTerminal;
+  readonly stdout: TerminalStream;
+  readonly stderr: TerminalStream;
+  readonly isTTY: boolean;
+  readonly columns?: number;
   readonly color: boolean;
   readonly theme: Theme;
   readonly unicode: boolean;
@@ -59,11 +66,6 @@ interface LoggerConfig {
 const NOOP_ENTRY: LogEntry = Object.freeze({
   line: () => NOOP_ENTRY,
 });
-
-const DEFAULT_TERMINAL: LoggerTerminal = {
-  stdout: (text) => process.stdout.write(`${text}\n`),
-  stderr: (text) => process.stderr.write(`${text}\n`),
-};
 
 const bindLogMethods = <T>(
   fn: (kind: LogKind, msg: unknown, ...details: unknown[]) => T,
@@ -77,7 +79,8 @@ const bindLogMethods = <T>(
 });
 
 function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
-  const { terminal, color, theme, unicode, state } = config;
+  const { stdout, stderr, isTTY, columns, color, theme, unicode, state } =
+    config;
   const bar = unicode ? "│" : "|";
   const sep = unicode ? "›" : ">";
   const faint = (text: string): string => theme.dim(theme.muted(text));
@@ -145,8 +148,8 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
       color,
       faint,
     );
-    const write = meta.stderr ? terminal.stderr : terminal.stdout;
-    const entry = createEntry(meta.level, write, isDebug);
+    const stream = meta.stderr ? stderr : stdout;
+    const entry = createEntry(meta.level, stream.writeLine, isDebug);
 
     const label = formatLabel(meta.label, theme, meta.token, !isDebug);
     const scopePrefix = formatScope(isDebug);
@@ -156,9 +159,9 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
         ? theme.bold(headline)
         : headline;
 
-    write(`${label} ${scopePrefix}${body}`);
+    stream.writeLine(`${label} ${scopePrefix}${body}`);
     for (const line of extraLines) {
-      write(`${detailPrefix}${line}`);
+      stream.writeLine(`${detailPrefix}${line}`);
     }
 
     return entry;
@@ -183,7 +186,7 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
       color,
       faint,
     );
-    const write = meta.stderr ? terminal.stderr : terminal.stdout;
+    const stream = meta.stderr ? stderr : stdout;
 
     const hasDetailLines = extraLines.length > 0;
     const styledBody = hasDetailLines
@@ -205,8 +208,8 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
       headerParts.length > 0 ? ` ${headerParts.join(" ")} ` : undefined;
 
     const streamColumns =
-      terminal.columns ??
-      (meta.stderr ? process.stderr.columns : process.stdout.columns) ??
+      columns ??
+      (meta.stderr ? process.stderr?.columns : process.stdout?.columns) ??
       80;
     const rawLines = renderBoxLines({
       body: styledBody,
@@ -218,7 +221,7 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
 
     const label = formatLabel(meta.label, theme, meta.token, !isDebug);
     for (const [index, line] of rawLines.entries()) {
-      write(`${index === 0 ? `${label} ` : LOG_GUTTER}${line}`);
+      stream.writeLine(`${index === 0 ? `${label} ` : LOG_GUTTER}${line}`);
     }
   }
 
@@ -227,11 +230,9 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
       options,
       theme,
       unicode,
+      write: stdout.write,
       shouldLogInfo: () => shouldLog("info"),
-      canAnimate: () =>
-        shouldLog("info") &&
-        terminal === DEFAULT_TERMINAL &&
-        Boolean(process.stdout.isTTY),
+      canAnimate: () => shouldLog("info") && isTTY,
       formatScope: () => formatScope(false),
       emit,
     });
@@ -249,7 +250,7 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
     box: bindLogMethods(emitBox),
     raw: (text = "") => {
       if (state.level !== "silent") {
-        terminal.stdout(text);
+        stdout.writeLine(text);
       }
     },
     spinner: (options) => createSpinner(options),
@@ -288,15 +289,29 @@ function createLoggerFromConfig(config: LoggerConfig, scope?: string): Logger {
 }
 
 export function createLogger(options: CreateLoggerOptions = {}): Logger {
-  const terminal = options.terminal ?? DEFAULT_TERMINAL;
-  const color = options.color ?? terminal.color ?? detectColor();
+  const input = options.terminal;
+  const isTTY = input?.isTTY ?? Boolean(process.stdout?.isTTY);
+  const color = options.color ?? input?.color ?? detectColor(input?.env, isTTY);
+  const unicode =
+    options.unicode ?? input?.unicode ?? detectUnicode(input?.env);
 
   return createLoggerFromConfig(
     {
-      terminal,
+      stdout:
+        input?.stdout ??
+        createTerminalStream((text) => {
+          process.stdout.write(text);
+        }),
+      stderr:
+        input?.stderr ??
+        createTerminalStream((text) => {
+          process.stderr.write(text);
+        }),
+      isTTY,
+      columns: input?.columns,
       color,
       theme: options.theme ?? createTheme(color),
-      unicode: options.unicode ?? terminal.unicode ?? detectUnicode(),
+      unicode,
       state: {
         level: options.level ?? "info",
       },

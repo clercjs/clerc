@@ -1,4 +1,4 @@
-import { createMemoryTerminal } from "@clerc/test-utils";
+import { createMemoryTerminal, createTerminalStream } from "@clerc/terminal";
 import { describe, expect, it } from "vitest";
 
 import { createLogger } from "../src";
@@ -22,12 +22,14 @@ describe("@clerc/ui logger", () => {
        info Found 3 files
        done Built
             │ 12ms
-      debug db:migrate › Query took 1.2ms"
+      debug db:migrate › Query took 1.2ms
+      "
     `);
     expect(unicodeTerm.stderrText()).toMatchInlineSnapshot(`
       " warn Deprecated option
       error Build failed
-            │ syntax error"
+            │ syntax error
+      "
     `);
 
     const boxTerm = createMemoryTerminal({ color: false, unicode: true });
@@ -43,12 +45,14 @@ describe("@clerc/ui logger", () => {
       " info ╭─ Dry run ──────────────────────╮
             │  No remote resources mutated.  │
             │  Pass --confirm to publish.    │
-            ╰────────────────────────────────╯"
+            ╰────────────────────────────────╯
+      "
     `);
     expect(boxTerm.stderrText()).toMatchInlineSnapshot(`
       " warn ╭─ Update available ───╮
             │  Run npm i -g test   │
-            ╰──────────────────────╯"
+            ╰──────────────────────╯
+      "
     `);
 
     boxTerm.clear();
@@ -64,7 +68,8 @@ describe("@clerc/ui logger", () => {
     expect(asciiTerm.stdoutText()).toMatchInlineSnapshot(`
       " step +- ASCII title --+
             |  ASCII body    |
-            +----------------+"
+            +----------------+
+      "
     `);
   });
 
@@ -81,7 +86,8 @@ describe("@clerc/ui logger", () => {
 
     expect(term.stdoutText()).toMatchInlineSnapshot(`
       "debug Resolved config
-            │ { port: 3000, nested: { ok: true } }"
+            │ { port: 3000, nested: { ok: true } }
+      "
     `);
     expect(term.stderrText()).toContain("error Invalid port");
     expect(term.stderrText()).toContain("│ TypeError: Invalid port");
@@ -109,7 +115,8 @@ describe("@clerc/ui logger", () => {
             │ Initial check
             │ Slow upstream response
             │ Line A
-            │ Line B"
+            │ Line B
+      "
     `);
 
     log.level = "info";
@@ -125,7 +132,8 @@ describe("@clerc/ui logger", () => {
             │ checking
        done Phase 1 done
        step Phase 2
-       done Phase 2 done"
+       done Phase 2 done
+      "
     `);
 
     term.clear();
@@ -139,7 +147,8 @@ describe("@clerc/ui logger", () => {
     expect(term.stdoutText()).toMatchInlineSnapshot(`
       " step Bundling...
             │ 2 chunks
-       done Bundled in 40ms"
+       done Bundled in 40ms
+      "
     `);
 
     term.clear();
@@ -164,6 +173,33 @@ describe("@clerc/ui logger", () => {
       ),
     ).rejects.toThrow("Connection reset");
 
-    expect(term.stderrText()).toBe("error Deploy failed");
+    expect(term.stderrText()).toBe("error Deploy failed\n");
+  });
+
+  it("animates spinners on TTY terminals and accepts partial terminal streams", () => {
+    const ttyTerm = createMemoryTerminal({ isTTY: true, color: false });
+    const ttyLog = createLogger({ terminal: ttyTerm });
+
+    const spin = ttyLog.spinner({ frames: ["-"], delay: 1000 });
+    spin.start("Working");
+    spin.stop("Finished");
+
+    expect(ttyTerm.stdoutText()).toContain("\x1B[?25l");
+    expect(ttyTerm.stdoutText()).toContain("Working");
+    expect(ttyTerm.stdoutText()).toContain("\x1B[?25h");
+    expect(ttyTerm.stdoutText()).toContain("done Finished\n");
+
+    let captured = "";
+    const partialLog = createLogger({
+      color: false,
+      terminal: {
+        stdout: createTerminalStream((text) => {
+          captured += text;
+        }),
+      },
+    });
+    partialLog.info("Partial ok");
+
+    expect(captured).toBe(" info Partial ok\n");
   });
 });

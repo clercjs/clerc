@@ -1,5 +1,6 @@
+import type { Terminal } from "@clerc/terminal";
+
 import { ConstraintError } from "./errors";
-import type { Terminal } from "./terminal";
 import type { MaybeArray } from "./utils";
 
 export interface CheckContext<

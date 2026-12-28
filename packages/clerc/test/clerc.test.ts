@@ -33,12 +33,12 @@ describe("cli() integration", () => {
     const vRes = await app.run(["--version"], { terminal });
 
     expect(vRes.ok).toBeTruthy();
-    expect(terminal.stdoutText()).toBe("test v1.0.0");
+    expect(terminal.stdoutText()).toBe("test v1.0.0\n");
 
     terminal.clear();
     await app.run(["version"], { terminal });
 
-    expect(terminal.stdoutText()).toBe("test v1.0.0");
+    expect(terminal.stdoutText()).toBe("test v1.0.0\n");
 
     terminal.clear();
     await app.run(["help", "build"], { terminal });
@@ -54,7 +54,8 @@ describe("cli() integration", () => {
         -p, --port <number>   Port  [default: 3000]
 
       GLOBAL OPTIONS
-        -h, --help            Show help"
+        -h, --help            Show help
+      "
     `);
   });
 
@@ -84,7 +85,8 @@ describe("cli() integration", () => {
 
       OPTIONS
         -V, --version   Show version
-        -h, --help      Show help"
+        -h, --help      Show help
+      "
     `);
 
     const res = await app.run(["run", "--extra"], { terminal });
@@ -115,7 +117,8 @@ describe("cli() integration", () => {
 
         tip a similar command exists: 'build'
 
-            For more information, try 'test --help'."
+            For more information, try 'test --help'.
+      "
     `);
 
     terminal.clear();
@@ -127,7 +130,8 @@ describe("cli() integration", () => {
 
         tip a similar command exists: 'build'
 
-            For more information, try 'test --help'."
+            For more information, try 'test --help'.
+      "
     `);
 
     terminal.clear();
@@ -139,7 +143,8 @@ describe("cli() integration", () => {
 
         tip a similar command exists: 'build'
 
-            For more information, try 'test --help'."
+            For more information, try 'test --help'.
+      "
     `);
 
     terminal.clear();
@@ -153,7 +158,8 @@ describe("cli() integration", () => {
 
         tip a similar command exists: 'db migrate'
 
-            For more information, try 'test help --help'."
+            For more information, try 'test help --help'.
+      "
     `);
   });
 
@@ -204,7 +210,8 @@ describe("cli() integration", () => {
 
       usage test deploy [options] <env>
 
-            For more information, try 'test deploy --help'."
+            For more information, try 'test deploy --help'.
+      "
     `);
 
     terminal.clear();
@@ -217,7 +224,8 @@ describe("cli() integration", () => {
 
         tip a similar value exists: 'prod'
 
-            For more information, try 'test deploy --help'."
+            For more information, try 'test deploy --help'.
+      "
     `);
 
     terminal.clear();
@@ -228,7 +236,8 @@ describe("cli() integration", () => {
       "error invalid value 'qa' for '<env>'
             expected one of: 'staging', 'prod'
 
-            For more information, try 'test deploy --help'."
+            For more information, try 'test deploy --help'.
+      "
     `);
   });
 });

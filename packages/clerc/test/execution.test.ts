@@ -231,7 +231,8 @@ describe("Clerc execution pipeline", () => {
 
       usage test deploy [options] [env]
 
-            For more information, try 'test deploy --help'."
+            For more information, try 'test deploy --help'.
+      "
     `);
 
     // Help renders inline constraint tags on options and never runs checks
@@ -259,7 +260,8 @@ describe("Clerc execution pipeline", () => {
       GLOBAL OPTIONS
             --json                [conflicts: --yaml]
             --yaml                [conflicts: --json]
-        -h, --help                Show help"
+        -h, --help                Show help
+      "
     `);
 
     // Valid invocation passes all checks and reaches middleware
@@ -300,9 +302,11 @@ describe("Clerc execution pipeline", () => {
     let ran = false;
     const terminal = createMemoryTerminal();
     const loadHeavy = async () => ({
-      default: async (ctx: { terminal: { stdout: (msg: string) => void } }) => {
+      default: async (ctx: {
+        terminal: { stdout: { writeLine: (msg: string) => void } };
+      }) => {
         ran = true;
-        ctx.terminal.stdout("loaded");
+        ctx.terminal.stdout.writeLine("loaded");
       },
     });
 
@@ -321,7 +325,7 @@ describe("Clerc execution pipeline", () => {
 
     expect(res.ok).toBeTruthy();
     expect(ran).toBeTruthy();
-    expect(terminal.stdoutText()).toBe("loaded");
+    expect(terminal.stdoutText()).toBe("loaded\n");
   });
 
   it("emits deprecation warnings for deprecated commands and flags", async () => {
@@ -341,7 +345,8 @@ describe("Clerc execution pipeline", () => {
 
     expect(terminal.stderrText()).toMatchInlineSnapshot(`
       " warn Command 'old' is deprecated: use new instead
-       warn Option '--legacy' is deprecated"
+       warn Option '--legacy' is deprecated
+      "
     `);
 
     terminal.clear();
@@ -353,7 +358,10 @@ describe("Clerc execution pipeline", () => {
     await rootCli.run([], { terminal });
 
     expect(terminal.stderrText()).toMatchInlineSnapshot(
-      `" warn Command 'legacy-cli' is deprecated: use modern-cli instead"`,
+      `
+      " warn Command 'legacy-cli' is deprecated: use modern-cli instead
+      "
+    `,
     );
   });
 
@@ -659,7 +667,8 @@ describe("Clerc execution pipeline", () => {
             --pattern <string>
 
       GLOBAL OPTIONS
-        -h, --help                       Show help"
+        -h, --help                       Show help
+      "
     `);
 
     const badDelimiterCli = createTestBaseCli({
@@ -846,7 +855,8 @@ describe("Clerc execution pipeline", () => {
         -h, --host <string>   DB host
 
       GLOBAL OPTIONS
-            --help            Show help"
+            --help            Show help
+      "
     `);
 
     let rawSnapshot:
@@ -937,7 +947,7 @@ describe("Clerc execution pipeline", () => {
         command("pipe", {
           async run(ctx) {
             const input = await ctx.terminal.readStdin();
-            ctx.terminal.stdout(
+            ctx.terminal.stdout.writeLine(
               `tty=${String(ctx.terminal.isInputTTY)}:${input.trim()}`,
             );
           },
@@ -952,7 +962,8 @@ describe("Clerc execution pipeline", () => {
     expect((authRes.error as ClercError).code).toBe("ERR_AUTH");
     expect(terminal.stderrText()).toMatchInlineSnapshot(`
       "error not logged in
-            Run login first"
+            Run login first
+      "
     `);
 
     terminal.clear();
@@ -961,7 +972,7 @@ describe("Clerc execution pipeline", () => {
     expect(simpleRes.ok).toBeFalsy();
     expect(simpleRes.exitCode).toBe(1);
     expect((simpleRes.error as ClercError).code).toBe("ERR_CLI");
-    expect(terminal.stderrText()).toBe("error deployment aborted");
+    expect(terminal.stderrText()).toBe("error deployment aborted\n");
 
     events.length = 0;
     terminal.clear();
@@ -972,7 +983,7 @@ describe("Clerc execution pipeline", () => {
 
     expect(exitRes).toEqual({ ok: false, exitCode: 3 });
     expect(events).toEqual(["finally:check"]);
-    expect(terminal.stderrText()).toBe(" warn formatting differs");
+    expect(terminal.stderrText()).toBe(" warn formatting differs\n");
 
     events.length = 0;
     const zeroRes = await app.run(["check", "--ok"], {
@@ -998,10 +1009,17 @@ describe("Clerc execution pipeline", () => {
     const pipeRes = await app.run(["pipe"], { terminal });
 
     expect(pipeRes.ok).toBeTruthy();
-    expect(terminal.stdoutText()).toBe("tty=false:hello from pipe");
+    expect(terminal.stdoutText()).toBe("tty=false:hello from pipe\n");
 
-    const ttyTerm = createMemoryTerminal();
+    const defaultTerm = createMemoryTerminal();
 
+    expect(defaultTerm.isTTY).toBeFalsy();
+    expect(defaultTerm.isInputTTY).toBeFalsy();
+    await expect(defaultTerm.readStdin()).resolves.toBe("");
+
+    const ttyTerm = createMemoryTerminal({ isTTY: true });
+
+    expect(ttyTerm.isTTY).toBeTruthy();
     expect(ttyTerm.isInputTTY).toBeTruthy();
     await expect(ttyTerm.readStdin()).resolves.toBe("");
   });
@@ -1218,7 +1236,8 @@ describe("Clerc execution pipeline", () => {
 
         tip a similar option exists: '--host'
 
-            For more information, try 'acme ok --help'."
+            For more information, try 'acme ok --help'.
+      "
     `);
 
     // -b=false with strictFlags: false does not set -f or -a
@@ -1390,7 +1409,7 @@ describe("Clerc execution pipeline", () => {
           run(ctx) {
             childThemeAccent = ctx.log.theme.accent("ok");
             childLogLevel = ctx.log.level;
-            ctx.terminal.stdout("from-child");
+            ctx.terminal.stdout.writeLine("from-child");
           },
         }),
       ],
@@ -1401,7 +1420,7 @@ describe("Clerc execution pipeline", () => {
       logger: { level: "debug" },
     });
 
-    expect(childTerm.stdoutText()).toBe("from-child");
+    expect(childTerm.stdoutText()).toBe("from-child\n");
     expect(childLogLevel).toBe("debug");
     expect(childThemeAccent).toContain("\u001B[35m");
   });
@@ -1546,7 +1565,7 @@ describe("Clerc execution pipeline", () => {
               commandPath: ["db"],
               args: { action: "migrate" },
             });
-            ctx.terminal.stdout(`bridge:${res.exitCode}`);
+            ctx.terminal.stdout.writeLine(`bridge:${res.exitCode}`);
           },
         }),
       ],
@@ -1590,7 +1609,7 @@ describe("Clerc execution pipeline", () => {
     expect(bridgeRes.ok).toBeTruthy();
     expect(events).toContain("db:self:migrate");
     expect(events).not.toContain("db:migrate");
-    expect(bridgeTerm.stdoutText()).toBe("bridge:0");
+    expect(bridgeTerm.stdoutText()).toBe("bridge:0\n");
 
     // Rejects unknown flags and unknown args
     await expect(

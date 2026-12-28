@@ -383,7 +383,8 @@ describe("Types and Standard Schema v1", () => {
             --body <string>
 
       GLOBAL OPTIONS
-        -h, --help                    Show help"
+        -h, --help                    Show help
+      "
     `);
   });
 

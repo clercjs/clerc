@@ -142,7 +142,7 @@ function registerBuiltinCommands(
       inheritGlobalFlags: false,
       builtin: true,
       run(ctx) {
-        ctx.terminal.stdout(formatCliVersion(ctx.model.meta));
+        ctx.terminal.stdout.writeLine(formatCliVersion(ctx.model.meta));
       },
     });
     envs.set(node, builtinEnv);

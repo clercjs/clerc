@@ -1,3 +1,4 @@
+import type { Terminal } from "@clerc/terminal";
 import type { Theme } from "@clerc/theme";
 
 export type LogLevel = "silent" | "error" | "warn" | "info" | "debug";
@@ -43,22 +44,13 @@ export interface SpinnerHandle {
 
 export type TaskSpinner = Omit<SpinnerHandle, "start">;
 
-export interface LoggerTerminal {
-  readonly stdout: (text: string) => void;
-  readonly stderr: (text: string) => void;
-  readonly isTTY?: boolean;
-  readonly color?: boolean;
-  readonly unicode?: boolean;
-  readonly columns?: number;
-}
-
 export interface LoggerOptions {
   level?: LogLevel;
   scope?: string;
 }
 
 export interface CreateLoggerOptions extends LoggerOptions {
-  readonly terminal?: LoggerTerminal;
+  readonly terminal?: Partial<Terminal>;
   readonly theme?: Theme;
   readonly color?: boolean;
   readonly unicode?: boolean;

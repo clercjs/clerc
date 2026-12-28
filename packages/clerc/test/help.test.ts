@@ -87,7 +87,8 @@ describe("built-in v2 editorial help", () => {
             --cache, --no-cache     Use build cache  [default: true]
 
       GLOBAL OPTIONS
-        -h, --help                  Show help"
+        -h, --help                  Show help
+      "
     `);
 
     terminal.clear();
@@ -116,7 +117,8 @@ describe("built-in v2 editorial help", () => {
         $ acme build src/index.ts -p 8080
 
       NOTES
-        Set NO_COLOR=1 to disable ANSI colors."
+        Set NO_COLOR=1 to disable ANSI colors.
+      "
     `);
   });
 
@@ -151,7 +153,8 @@ describe("built-in v2 editorial help", () => {
             --experimental-module-resolution <string>
                                               Resolution strategy
         -V, --version                         Show version
-        -h, --help                            Show help"
+        -h, --help                            Show help
+      "
     `);
   });
 
@@ -192,7 +195,8 @@ describe("built-in v2 editorial help", () => {
         $ acme deploy staging
 
       NOTES
-        Keep it tidy."
+        Keep it tidy.
+      "
     `);
   });
 
@@ -222,7 +226,8 @@ describe("built-in v2 editorial help", () => {
         seed         Seed data
 
       OPTIONS
-        -h, --help   Show help"
+        -h, --help   Show help
+      "
     `);
   });
 
@@ -241,7 +246,8 @@ describe("built-in v2 editorial help", () => {
         test exec [options] [--]
 
       OPTIONS
-        -h, --help   Show help"
+        -h, --help   Show help
+      "
     `);
   });
 
@@ -269,7 +275,8 @@ describe("built-in v2 editorial help", () => {
         $ test help
 
         # Show help for a command
-        $ test help <command>"
+        $ test help <command>
+      "
     `);
   });
 
@@ -332,7 +339,8 @@ describe("built-in v2 editorial help", () => {
 
       NOTES
         This is a deliberately long note line that should wrap cleanly inside narrow
-        terminal widths without overflowing."
+        terminal widths without overflowing.
+      "
     `);
 
     terminal.clear();
@@ -352,7 +360,8 @@ describe("built-in v2 editorial help", () => {
       OPTIONS
         -c, --config <string>   Path to config file  [default: acme.config.ts]
                                 [env: ACME_CONFIG]
-        -h, --help              Show help"
+        -h, --help              Show help
+      "
     `);
 
     const customTerm = createMemoryTerminal({ columns: 80 });
@@ -384,7 +393,8 @@ describe("built-in v2 editorial help", () => {
 
       OPTIONS
         -V, --version   Show version
-        -h, --help      Show help"
+        -h, --help      Show help
+      "
     `);
 
     const nsTerm = createMemoryTerminal({ columns: 80 });
@@ -422,7 +432,8 @@ describe("built-in v2 editorial help", () => {
 
       OPTIONS
         -V, --version   Show version
-        -h, --help      Show help"
+        -h, --help      Show help
+      "
     `);
 
     nsTerm.clear();
@@ -437,7 +448,8 @@ describe("built-in v2 editorial help", () => {
         firn pr [options]
 
       OPTIONS
-        -h, --help   Show help"
+        -h, --help   Show help
+      "
     `);
   });
 
@@ -485,7 +497,8 @@ describe("built-in v2 editorial help", () => {
 
       NOTES
         First note line
-        Second note line"
+        Second note line
+      "
     `);
   });
 });

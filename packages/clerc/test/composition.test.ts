@@ -355,7 +355,8 @@ describe("Combinator composition (cli, command, middleware, group, use)", () => 
       OPTIONS
             --config <string>   [default: uptarn.toml]
         -V, --version           Show version
-        -h, --help              Show help"
+        -h, --help              Show help
+      "
     `);
 
     // Node --help marks ls [default] and shows scoped flags without leaking ADMINISTRATION group
@@ -381,7 +382,8 @@ describe("Combinator composition (cli, command, middleware, group, use)", () => 
 
       GLOBAL OPTIONS
             --config <string>       [default: uptarn.toml]
-        -h, --help                  Show help"
+        -h, --help                  Show help
+      "
     `);
 
     // Validation guards

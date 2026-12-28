@@ -1,15 +1,23 @@
 export type {
+  MemoryTerminal,
+  MemoryTerminalOptions,
+  Terminal,
+  TerminalStream,
+} from "@clerc/terminal";
+export {
+  createMemoryTerminal,
+  createTerminal,
+  createTerminalStream,
+  detectColor,
+  detectUnicode,
+} from "@clerc/terminal";
+export type {
   StyleFormat,
   Theme,
   ThemeStyleMap,
   ThemeToken,
 } from "@clerc/theme";
-export {
-  createTheme,
-  defaultThemeStyles,
-  detectColor,
-  detectUnicode,
-} from "@clerc/theme";
+export { createTheme, defaultThemeStyles } from "@clerc/theme";
 export type {
   CreateLoggerOptions,
   LogEntry,
@@ -18,7 +26,6 @@ export type {
   LogMethods,
   Logger,
   LoggerOptions,
-  LoggerTerminal,
   SpinnerHandle,
   SpinnerOptions,
   TaskSpinner,
@@ -170,12 +177,6 @@ export type {
   TypeFunction,
 } from "./schema";
 export { Types, isStandardSchema } from "./schema";
-export type {
-  MemoryTerminal,
-  MemoryTerminalOptions,
-  Terminal,
-} from "./terminal";
-export { createMemoryTerminal, createTerminal } from "./terminal";
 export type {
   CliContext,
   CliMeta,

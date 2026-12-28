@@ -1,3 +1,4 @@
+import { createTerminal } from "@clerc/terminal";
 import type { ThemeStyleMap } from "@clerc/theme";
 import { createTheme } from "@clerc/theme";
 import type { LoggerOptions } from "@clerc/ui";
@@ -60,7 +61,6 @@ import type {
 } from "./middleware";
 import type { StopParsingOption } from "./parser";
 import { formatCommandArgv } from "./parser";
-import { createTerminal } from "./terminal";
 import type {
   CliContext,
   CliMeta,
@@ -330,7 +330,7 @@ export function cli(
       help: {
         render,
         print: async (commandPath) => {
-          terminal.stdout(await render(commandPath));
+          terminal.stdout.writeLine(await render(commandPath));
         },
       },
       run: (nextArgv, nextOptions) =>
@@ -505,7 +505,7 @@ export function cli(
       const verbose =
         ctx.log.level === "debug" ||
         Boolean(ctx.terminal.env.DEBUG && ctx.terminal.env.DEBUG !== "0");
-      ctx.terminal.stderr(
+      ctx.terminal.stderr.writeLine(
         formatDiagnostic(error, {
           theme: ctx.log.theme,
           name: ctx.model.meta.name,
@@ -607,7 +607,7 @@ export function cli(
       }
       if (parsed.invalidValues.length === 0) {
         if (runtime.hasBuiltinVersion && parsed.flags.version === true) {
-          ctx.terminal.stdout(formatCliVersion(ctx.model.meta));
+          ctx.terminal.stdout.writeLine(formatCliVersion(ctx.model.meta));
 
           return { ok: true, exitCode: 0 };
         }

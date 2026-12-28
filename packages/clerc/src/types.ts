@@ -1,3 +1,4 @@
+import type { Terminal } from "@clerc/terminal";
 import type { ThemeStyleMap } from "@clerc/theme";
 import type { Logger, LoggerOptions } from "@clerc/ui";
 
@@ -8,7 +9,6 @@ import type { ValidationError } from "./errors";
 import type { FlagDescriptor } from "./flags";
 import type { HelpSectionRenderers } from "./help/renderer";
 import type { RawInputType } from "./parser";
-import type { Terminal } from "./terminal";
 import type { MaybeAsyncGetter, Prettify } from "./utils";
 
 export interface CommandCustomMeta {}
