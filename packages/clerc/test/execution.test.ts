@@ -243,13 +243,13 @@ describe("Clerc execution pipeline", () => {
     expect(helpTerm.stdoutText()).toMatchInlineSnapshot(`
       "test deploy v1.0.0
 
-      Usage:
+      USAGE
         test deploy [options] [env]
 
-      Arguments:
+      ARGUMENTS
         [env]
 
-      Options:
+      OPTIONS
             --token <string>      [required] [env: DEPLOY_TOKEN]
             --port <number>
             --all
@@ -257,7 +257,7 @@ describe("Clerc execution pipeline", () => {
             --tls-key <string>    [with: --tls-cert]
             --tls-cert <string>   [with: --tls-key]
 
-      Global Options:
+      GLOBAL OPTIONS
             --json                [conflicts: --yaml]
             --yaml                [conflicts: --json]
         -h, --help                Show help
@@ -650,15 +650,15 @@ describe("Clerc execution pipeline", () => {
     expect(helpTerm.stdoutText()).toMatchInlineSnapshot(`
       "test deploy v1.0.0
 
-      Usage:
+      USAGE
         test deploy [options] <token> [region] [files...]
 
-      Arguments:
+      ARGUMENTS
         <token>                          Auth token  [env: DEPLOY_TOKEN]
         [region]                         Target region  [default: us-east-1]
         [files...]                       Entry files
 
-      Options:
+      OPTIONS
         -o, --output, --out, --out-file <string>
             --tags <string...>           [env: DEPLOY_TAGS]
             --nums <number...>
@@ -666,7 +666,7 @@ describe("Clerc execution pipeline", () => {
             --color[=<string>]           [default: auto]
             --pattern <string>
 
-      Global Options:
+      GLOBAL OPTIONS
         -h, --help                       Show help
       "
     `);
@@ -848,13 +848,13 @@ describe("Clerc execution pipeline", () => {
     expect(hostTerm.stdoutText()).toMatchInlineSnapshot(`
       "test connect v1.0.0
 
-      Usage:
+      USAGE
         test connect [options]
 
-      Options:
+      OPTIONS
         -h, --host <string>   DB host
 
-      Global Options:
+      GLOBAL OPTIONS
             --help            Show help
       "
     `);

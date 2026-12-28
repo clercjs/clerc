@@ -16,13 +16,13 @@ describe("built-in strict flags & verbosity() middleware", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "test build v1.0.0
 
-      Usage:
+      USAGE
         test build [options]
 
-      Options:
+      OPTIONS
             --output <string>
 
-      Global Options:
+      GLOBAL OPTIONS
         -h, --help              Show help
       "
     `);

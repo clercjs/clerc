@@ -70,11 +70,8 @@ export interface RenderHelpOptions extends BaseRenderHelpOptions {
   readonly footer?: MetaAsyncGetter<string | undefined | void>;
 }
 
-const SNAP_MAX_COL_WIDTH = 24;
-const SNAP_MAX_DIFF = 10;
-
-const formatHeading = (title: string): string =>
-  title.endsWith(":") ? title : `${title}:`;
+const SNAP_MAX_COL_WIDTH = 18;
+const SNAP_MAX_DIFF = 6;
 
 function formatDeprecatedTag(
   deprecated: boolean | string | undefined,
@@ -186,44 +183,20 @@ function renderOptionGroups(
         ? `  ${group.tags.map((t) => ctx.theme.muted(`[${t}]`)).join(" ")}`
         : "";
 
-      return `${ctx.theme.heading(formatHeading(group.title))}${badge}\n${lines.join("\n")}`;
+      return `${ctx.theme.heading(group.title.toUpperCase())}${badge}\n${lines.join("\n")}`;
     })
     .filter((block): block is string => Boolean(block));
 
   return rendered.length > 0 ? rendered.join("\n\n") : undefined;
 }
 
-function highlightExampleCommand(cmd: string, theme: Theme): string {
+function formatExampleCommand(cmd: string, theme: Theme): string {
   const leadMatch = /^\$\s+/.exec(cmd);
-  const prompt = leadMatch ? theme.muted(leadMatch[0]) : "";
-  const rest = leadMatch ? cmd.slice(leadMatch[0].length) : cmd;
+  if (!leadMatch) {
+    return cmd;
+  }
 
-  const highlighted = rest
-    .split(/(\s+)/)
-    .map((token) => {
-      if (!token || /^\s+$/.test(token)) {
-        return token;
-      }
-      if (token.startsWith("-") && token !== "-") {
-        const eq = token.indexOf("=");
-        if (eq > 1) {
-          return `${theme.flag(token.slice(0, eq + 1))}${theme.placeholder(token.slice(eq + 1))}`;
-        }
-
-        return theme.flag(token);
-      }
-      if (
-        (token.startsWith("<") && token.endsWith(">")) ||
-        (token.startsWith("[") && token.endsWith("]"))
-      ) {
-        return theme.placeholder(token);
-      }
-
-      return token;
-    })
-    .join("");
-
-  return `${prompt}${highlighted}`;
+  return `${theme.muted(leadMatch[0])}${cmd.slice(leadMatch[0].length)}`;
 }
 
 function renderExampleLines(
@@ -241,7 +214,7 @@ function renderExampleLines(
       }
     }
     for (const cmdLine of example.command.split("\n")) {
-      lines.push(`  ${highlightExampleCommand(cmdLine, theme)}`);
+      lines.push(`  ${formatExampleCommand(cmdLine, theme)}`);
     }
   }
 
@@ -439,7 +412,7 @@ export function renderHelpDocument(
       }),
     section: (heading, lines) =>
       lines.length > 0
-        ? `${theme.heading(formatHeading(heading))}\n${lines.join("\n")}`
+        ? `${theme.heading(heading.toUpperCase())}\n${lines.join("\n")}`
         : undefined,
   };
 

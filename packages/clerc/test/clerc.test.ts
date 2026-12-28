@@ -47,13 +47,13 @@ describe("cli() integration", () => {
       "test build v1.0.0
       Build project
 
-      Usage:
+      USAGE
         test build [options]
 
-      Options:
+      OPTIONS
         -p, --port <number>   Port  [default: 3000]
 
-      Global Options:
+      GLOBAL OPTIONS
         -h, --help            Show help
       "
     `);
@@ -75,15 +75,15 @@ describe("cli() integration", () => {
       test v1.0.0
       Test CLI
 
-      Usage:
+      USAGE
         test <command> [options]
 
-      Commands:
+      COMMANDS
         run
         version         Show version
         help            Show help for a command
 
-      Options:
+      OPTIONS
         -V, --version   Show version
         -h, --help      Show help
       "
