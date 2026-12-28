@@ -26,16 +26,16 @@ export type Theme = {
 } & Readonly<Record<ThemeToken, (text: string) => string>>;
 
 export const defaultThemeStyles: ThemeStyleMap = {
-  brand: "bold",
-  heading: ["bold", "underline"],
-  command: "bold",
-  flag: "bold",
-  placeholder: "gray",
+  brand: ["bold", "cyan"],
+  heading: ["bold", "green"],
+  command: ["bold", "cyan"],
+  flag: ["bold", "cyan"],
+  placeholder: "cyan",
   muted: "gray",
   error: ["bold", "red"],
   warn: "yellow",
   success: "green",
-  info: "cyan",
+  info: "blue",
   accent: "cyan",
   code: "bold",
   bold: "bold",
