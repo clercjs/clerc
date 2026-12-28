@@ -84,6 +84,7 @@
   --clerc-term-brand-soft: rgba(200, 30, 98, 0.08);
   --clerc-term-brand-border: rgba(200, 30, 98, 0.36);
   --clerc-term-cyan: #0369a1;
+  --clerc-term-blue: #1d4ed8;
   --clerc-term-green: #047857;
   --clerc-term-yellow: #b45309;
   --clerc-term-red: #dc2626;
@@ -162,6 +163,7 @@
   --clerc-term-brand-soft: rgba(244, 114, 182, 0.1);
   --clerc-term-brand-border: rgba(244, 114, 182, 0.42);
   --clerc-term-cyan: #38bdf8;
+  --clerc-term-blue: #60a5fa;
   --clerc-term-green: #34d399;
   --clerc-term-yellow: #fbbf24;
   --clerc-term-red: #f87171;
@@ -1222,6 +1224,10 @@ span {
 .t-cyan {
   color: var(--clerc-term-cyan);
 }
+.t-blue {
+  color: var(--clerc-term-blue);
+  font-weight: 600;
+}
 .t-tip {
   color: var(--clerc-term-cyan);
   font-weight: 600;
@@ -1243,10 +1249,8 @@ span {
   font-weight: 600;
 }
 .t-heading {
-  color: var(--clerc-term-strong);
+  color: var(--clerc-term-green);
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .t-muted {
   color: var(--clerc-term-muted);

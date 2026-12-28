@@ -28,7 +28,7 @@ export type TerminalBlock =
 const ESC = String.fromCodePoint(27);
 
 const TOKEN_RE =
-  /\{(brand|cyan|tip|green|yellow|red|bold|heading|muted|faint):((?:[^{}]|\{[^{}]*\})*)\}/g;
+  /\{(brand|blue|cyan|tip|green|yellow|red|bold|heading|muted|faint):((?:[^{}]|\{[^{}]*\})*)\}/g;
 
 const LOG_PREFIXES = new Set([
   "debug ",
@@ -79,6 +79,9 @@ function ansiClass(
   }
   if (fg === "yellow") {
     return "t-yellow";
+  }
+  if (fg === "blue") {
+    return "t-blue";
   }
   if (fg === "cyan") {
     return bold ? "t-tip" : "t-cyan";
@@ -180,6 +183,11 @@ export function parseAnsiSpans(line: string): Span[] {
         }
         case 33: {
           fg = "yellow";
+
+          break;
+        }
+        case 34: {
+          fg = "blue";
 
           break;
         }
