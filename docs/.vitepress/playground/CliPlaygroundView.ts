@@ -1,3 +1,4 @@
+import { createTerminalStream } from "@clerc/terminal";
 import { createLogger } from "@clerc/ui";
 import type { PropType, VNodeChild } from "vue";
 import { computed, defineComponent, h, onBeforeUnmount, ref, watch } from "vue";
@@ -124,16 +125,19 @@ export const CliPlaygroundView = defineComponent({
         return;
       }
       activeTab.value = "terminal";
+      let manualOutput = "";
+      function appendManual(text: string) {
+        manualOutput += text;
+        manualLines.value = (
+          manualOutput.endsWith("\n") ? manualOutput.slice(0, -1) : manualOutput
+        ).split("\n");
+      }
       const logger = createLogger({
         color: true,
         unicode: true,
         terminal: {
-          stdout(text) {
-            manualLines.value = [...manualLines.value, ...text.split("\n")];
-          },
-          stderr(text) {
-            manualLines.value = [...manualLines.value, ...text.split("\n")];
-          },
+          stdout: createTerminalStream(appendManual),
+          stderr: createTerminalStream(appendManual),
         },
       });
 

@@ -16,21 +16,21 @@ Command handlers, middlewares, and error handlers receive a typed context object
 
 ### Properties on `ctx`
 
-| Property          | Type                                     | Description                                                                                                                                         |
-| ----------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ctx.args`        | `TArgs`                                  | Parsed and validated positional arguments.                                                                                                          |
-| `ctx.flags`       | `TFlags`                                 | Parsed and validated command, middleware, and global flags.                                                                                         |
-| `ctx.state`       | `State<TState>`                          | Typed state returned by upstream middleware `setup()` hooks.                                                                                        |
-| `ctx.log`         | `Logger`                                 | Logger with `step`, `info`, `success`, `warn`, `error`, `debug`, `box`, `task`, `spinner`, `raw`, `child`.                                          |
-| `ctx.terminal`    | `Terminal`                               | Terminal streams and environment (`stdout`, `stderr`, `env`, `argv`, `cwd()`, `isTTY`, `isInputTTY`, `readStdin()`, `color`, `unicode`, `columns`). |
-| `ctx.help`        | `{ render, print }`                      | Render or print `--help` for the root CLI or any command path.                                                                                      |
-| `ctx.run`         | `(argv, options?) => Promise<RunResult>` | Invoke another command on the same CLI instance.                                                                                                    |
-| `ctx.exit`        | `(code?: number) => never`               | Stop execution with a specific exit code.                                                                                                           |
-| `ctx.command`     | `Command`                                | Matched `Command` definition (including `meta`).                                                                                                    |
-| `ctx.commandPath` | `readonly string[]`                      | Canonical command segments (e.g. `["db", "migrate"]`).                                                                                              |
-| `ctx.calledAs`    | `string`                                 | Invoked command or alias string (e.g. `"db m"`).                                                                                                    |
-| `ctx.model`       | `CliModel`                               | CLI model (`meta`, `tree`, `globalFlags`, `groups`).                                                                                                |
-| `ctx.raw`         | `{ argv, unknown, doubleDash }`          | Raw `argv`, unrecognized flags (when `strictFlags: false`), and post-`--` tokens.                                                                   |
+| Property          | Type                                     | Description                                                                                                                                                                             |
+| ----------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctx.args`        | `TArgs`                                  | Parsed and validated positional arguments.                                                                                                                                              |
+| `ctx.flags`       | `TFlags`                                 | Parsed and validated command, middleware, and global flags.                                                                                                                             |
+| `ctx.state`       | `State<TState>`                          | Typed state returned by upstream middleware `setup()` hooks.                                                                                                                            |
+| `ctx.log`         | `Logger`                                 | Logger with `step`, `info`, `success`, `warn`, `error`, `debug`, `box`, `task`, `spinner`, `raw`, `child`.                                                                              |
+| `ctx.terminal`    | `Terminal`                               | Terminal streams and environment (`stdout.write`/`writeLine`, `stderr.write`/`writeLine`, `env`, `argv`, `cwd()`, `isTTY`, `isInputTTY`, `readStdin()`, `color`, `unicode`, `columns`). |
+| `ctx.help`        | `{ render, print }`                      | Render or print `--help` for the root CLI or any command path.                                                                                                                          |
+| `ctx.run`         | `(argv, options?) => Promise<RunResult>` | Invoke another command on the same CLI instance.                                                                                                                                        |
+| `ctx.exit`        | `(code?: number) => never`               | Stop execution with a specific exit code.                                                                                                                                               |
+| `ctx.command`     | `Command`                                | Matched `Command` definition (including `meta`).                                                                                                                                        |
+| `ctx.commandPath` | `readonly string[]`                      | Canonical command segments (e.g. `["db", "migrate"]`).                                                                                                                                  |
+| `ctx.calledAs`    | `string`                                 | Invoked command or alias string (e.g. `"db m"`).                                                                                                                                        |
+| `ctx.model`       | `CliModel`                               | CLI model (`meta`, `tree`, `globalFlags`, `groups`).                                                                                                                                    |
+| `ctx.raw`         | `{ argv, unknown, doubleDash }`          | Raw `argv`, unrecognized flags (when `strictFlags: false`), and post-`--` tokens.                                                                                                       |
 
 ## Early Exits (`ctx.exit`)
 

@@ -16,21 +16,21 @@ title: 上下文
 
 ### `ctx` 属性一览
 
-| 属性              | 类型                                     | 说明                                                                                                                                |
-| ----------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `ctx.args`        | `TArgs`                                  | 已解析并校验的位置参数。                                                                                                            |
-| `ctx.flags`       | `TFlags`                                 | 已解析并校验的命令、中间件与全局选项。                                                                                              |
-| `ctx.state`       | `State<TState>`                          | 上游中间件 `setup()` 注入的状态。                                                                                                   |
-| `ctx.log`         | `Logger`                                 | 日志器，提供 `step`、`info`、`success`、`warn`、`error`、`debug`、`box`、`task`、`spinner`、`raw`、`child`。                        |
-| `ctx.terminal`    | `Terminal`                               | 终端流与环境对象：`stdout`、`stderr`、`env`、`argv`、`cwd()`、`isTTY`、`isInputTTY`、`readStdin()`、`color`、`unicode`、`columns`。 |
-| `ctx.help`        | `{ render, print }`                      | 渲染或打印根帮助及任意子命令帮助。                                                                                                  |
-| `ctx.run`         | `(argv, options?) => Promise<RunResult>` | 在当前 CLI 实例上调用其他命令。                                                                                                     |
-| `ctx.exit`        | `(code?: number) => never`               | 以指定退出码提前结束当前命令。                                                                                                      |
-| `ctx.command`     | `Command`                                | 命中的 `Command` 定义（含 `meta`）。                                                                                                |
-| `ctx.commandPath` | `readonly string[]`                      | 规范化命令路径数组（如 `["db", "migrate"]`）。                                                                                      |
-| `ctx.calledAs`    | `string`                                 | 实际输入的命令名或别名（如 `"db m"`）。                                                                                             |
-| `ctx.model`       | `CliModel`                               | CLI 模型（`meta`、`tree`、`globalFlags`、`groups`）。                                                                               |
-| `ctx.raw`         | `{ argv, unknown, doubleDash }`          | 原始 `argv`、未知选项（`strictFlags: false` 时）以及 `--` 之后的透传参数。                                                          |
+| 属性              | 类型                                     | 说明                                                                                                                                                                    |
+| ----------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctx.args`        | `TArgs`                                  | 已解析并校验的位置参数。                                                                                                                                                |
+| `ctx.flags`       | `TFlags`                                 | 已解析并校验的命令、中间件与全局选项。                                                                                                                                  |
+| `ctx.state`       | `State<TState>`                          | 上游中间件 `setup()` 注入的状态。                                                                                                                                       |
+| `ctx.log`         | `Logger`                                 | 日志器，提供 `step`、`info`、`success`、`warn`、`error`、`debug`、`box`、`task`、`spinner`、`raw`、`child`。                                                            |
+| `ctx.terminal`    | `Terminal`                               | 终端流与环境对象：`stdout.write`/`writeLine`、`stderr.write`/`writeLine`、`env`、`argv`、`cwd()`、`isTTY`、`isInputTTY`、`readStdin()`、`color`、`unicode`、`columns`。 |
+| `ctx.help`        | `{ render, print }`                      | 渲染或打印根帮助及任意子命令帮助。                                                                                                                                      |
+| `ctx.run`         | `(argv, options?) => Promise<RunResult>` | 在当前 CLI 实例上调用其他命令。                                                                                                                                         |
+| `ctx.exit`        | `(code?: number) => never`               | 以指定退出码提前结束当前命令。                                                                                                                                          |
+| `ctx.command`     | `Command`                                | 命中的 `Command` 定义（含 `meta`）。                                                                                                                                    |
+| `ctx.commandPath` | `readonly string[]`                      | 规范化命令路径数组（如 `["db", "migrate"]`）。                                                                                                                          |
+| `ctx.calledAs`    | `string`                                 | 实际输入的命令名或别名（如 `"db m"`）。                                                                                                                                 |
+| `ctx.model`       | `CliModel`                               | CLI 模型（`meta`、`tree`、`globalFlags`、`groups`）。                                                                                                                   |
+| `ctx.raw`         | `{ argv, unknown, doubleDash }`          | 原始 `argv`、未知选项（`strictFlags: false` 时）以及 `--` 之后的透传参数。                                                                                              |
 
 ## 提前退出（`ctx.exit`）
 

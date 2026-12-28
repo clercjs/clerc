@@ -92,13 +92,13 @@ const scenario: PlaygroundScenario = {
           tags: flags.tags,
         };
         if (flags.json) {
-          terminal.stdout(JSON.stringify(summary, null, 2));
+          terminal.stdout.writeLine(JSON.stringify(summary, null, 2));
 
           return;
         }
         if (flags.yaml) {
           for (const [k, v] of Object.entries(summary)) {
-            terminal.stdout(
+            terminal.stdout.writeLine(
               `${k}: ${Array.isArray(v) ? `[${v.join(", ")}]` : String(v)}`,
             );
           }

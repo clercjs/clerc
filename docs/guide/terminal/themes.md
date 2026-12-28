@@ -50,12 +50,13 @@ const app = cli({
 
 Colors respect `NO_COLOR`, `FORCE_COLOR`, `CI`, and TTY detection automatically.
 
-## Standalone Usage (`@clerc/theme`)
+## Standalone Usage (`@clerc/theme` & `@clerc/terminal`)
 
-Use `createTheme`, `detectColor`, and `detectUnicode` directly when styling custom output outside `cli()`:
+Use `createTheme` from `@clerc/theme` together with `detectColor` and `detectUnicode` from `@clerc/terminal` when styling custom output outside `cli()`:
 
 ```ts
-import { createTheme, detectColor, detectUnicode } from "@clerc/theme";
+import { detectColor, detectUnicode } from "@clerc/terminal";
+import { createTheme } from "@clerc/theme";
 
 const theme = createTheme(detectColor(), { brand: ["bold", "cyan"] });
 const arrow = detectUnicode() ? "›" : ">";

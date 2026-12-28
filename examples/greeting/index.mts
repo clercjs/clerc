@@ -8,7 +8,7 @@ const app = cli({
     command("bar [name]", {
       description: "A bar command",
       run(ctx) {
-        ctx.terminal.stdout(
+        ctx.terminal.stdout.writeLine(
           `Hello, ${ctx.args.name ?? "world"} from Clerc v2!`,
         );
       },

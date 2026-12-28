@@ -4,7 +4,7 @@ import {
 } from "@clerc/plugin-completions";
 import type { Logger } from "@clerc/ui";
 import type { Cli, CliModel } from "clerc";
-import { createMemoryTerminal } from "clerc";
+import { createMemoryTerminal, createTerminalStream } from "clerc";
 
 import type { TerminalBlock } from "../components/terminal-render.ts";
 import { parseAnsiLines } from "../components/terminal-render.ts";
@@ -177,9 +177,7 @@ export async function runScenarioCli(
   });
 
   const result = await app.run(argv, { terminal });
-  const rawLines = [...terminal.stdoutLines, ...terminal.stderrLines].flatMap(
-    (chunk) => chunk.split("\n"),
-  );
+  const rawLines = [...terminal.stdoutLines, ...terminal.stderrLines];
 
   return {
     exitCode: result.exitCode,
@@ -204,14 +202,25 @@ export async function runScenarioLive(
   readonly aborted: boolean;
 }> {
   const { signal, onUpdate } = options;
-  const rawLines: string[] = [];
+  let outputBuffer = "";
   let spinnerText: string | null = null;
   let activePrompt: ActivePrompt | null = null;
+
+  function currentLines(): string[] {
+    if (outputBuffer.length === 0) {
+      return [];
+    }
+
+    return (
+      outputBuffer.endsWith("\n") ? outputBuffer.slice(0, -1) : outputBuffer
+    ).split("\n");
+  }
 
   function emit() {
     if (signal.aborted) {
       return;
     }
+    const rawLines = currentLines();
     onUpdate({
       blocks: rawLines.length > 0 ? parseAnsiLines(rawLines) : [],
       spinnerText,
@@ -228,16 +237,16 @@ export async function runScenarioLive(
 
   const streamingTerminal = {
     ...baseTerminal,
-    stdout(text: string) {
-      baseTerminal.stdout(text);
-      rawLines.push(...text.split("\n"));
+    stdout: createTerminalStream((text) => {
+      baseTerminal.stdout.write(text);
+      outputBuffer += text;
       emit();
-    },
-    stderr(text: string) {
-      baseTerminal.stderr(text);
-      rawLines.push(...text.split("\n"));
+    }),
+    stderr: createTerminalStream((text) => {
+      baseTerminal.stderr.write(text);
+      outputBuffer += text;
       emit();
-    },
+    }),
   };
 
   const sleep = (ms: number): Promise<void> =>
@@ -290,18 +299,14 @@ export async function runScenarioLive(
             summary.length > 0
               ? ` \u001B[2m\u001B[90m›\u001B[39m\u001B[22m \u001B[90m${summary}\u001B[39m`
               : "";
-          rawLines.push(
-            ` \u001B[1m\u001B[32mdone\u001B[39m\u001B[22m ${spec.message}${suffix}`,
-          );
+          outputBuffer += ` \u001B[1m\u001B[32mdone\u001B[39m\u001B[22m ${spec.message}${suffix}\n`;
           emit();
           resolve(val as T);
         },
         cancel() {
           signal.removeEventListener("abort", onAbort);
           activePrompt = null;
-          rawLines.push(
-            ` \u001B[1m\u001B[33mwarn\u001B[39m\u001B[22m \u001B[90m${spec.message}\u001B[39m \u001B[2m\u001B[90m›\u001B[39m\u001B[22m \u001B[90mcancelled\u001B[39m`,
-          );
+          outputBuffer += ` \u001B[1m\u001B[33mwarn\u001B[39m\u001B[22m \u001B[90m${spec.message}\u001B[39m \u001B[2m\u001B[90m›\u001B[39m\u001B[22m \u001B[90mcancelled\u001B[39m\n`;
           emit();
           resolve(CANCEL_SYMBOL);
         },
@@ -430,7 +435,7 @@ export async function runScenarioLive(
 
     return {
       exitCode: result.exitCode,
-      blocks: toBlocks(rawLines),
+      blocks: toBlocks(currentLines()),
       aborted: false,
     };
   } catch (error) {

@@ -100,6 +100,7 @@ function isWorkspacePackageImporter(importer?: string): boolean {
 
   return (
     normalized.includes("/packages/clerc/") ||
+    normalized.includes("/packages/terminal/") ||
     normalized.includes("/packages/theme/") ||
     normalized.includes("/packages/ui/") ||
     normalized.includes("/packages/plugin-prompts/") ||

@@ -106,6 +106,7 @@ Run it:
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `clerc`                                                             | Core CLI framework: commands, flags, args, schemas, help, diagnostics, and terminal UI.                            |
 | [`@clerc/ui`](/guide/terminal/logger)                               | Standalone terminal UI package: logger, boxes, spinners, and prompts (re-exported by `clerc` and `clerc/prompts`). |
+| [`@clerc/terminal`](/guide/context)                                 | Zero-dependency terminal streams, capability detection, and in-memory test terminal (re-exported by `clerc`).      |
 | [`@clerc/theme`](/guide/terminal/themes)                            | Terminal color theme and styling helpers (re-exported by `clerc`).                                                 |
 | [`@clerc/plugin-completions`](/packages/plugin-completions)         | Shell completions (`completions()`) for Bash, Zsh, Fish, and PowerShell.                                           |
 | [`@clerc/plugin-mcp`](/packages/plugin-mcp)                         | Expose a CLI as a Model Context Protocol server (`mcp()`) over stdio or Streamable HTTP.                           |

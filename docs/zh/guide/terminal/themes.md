@@ -50,12 +50,13 @@ const app = cli({
 
 颜色输出自动遵循 `NO_COLOR`、`FORCE_COLOR`、`CI` 与 TTY 检测。
 
-## 独立使用（`@clerc/theme`）
+## 独立使用（`@clerc/theme` 与 `@clerc/terminal`）
 
-在 `cli()` 之外自定义终端样式时，可直接调用 `createTheme`、`detectColor` 与 `detectUnicode`：
+在 `cli()` 之外自定义终端样式时，可将 `@clerc/theme` 的 `createTheme` 与 `@clerc/terminal` 的 `detectColor`、`detectUnicode` 配合使用：
 
 ```ts
-import { createTheme, detectColor, detectUnicode } from "@clerc/theme";
+import { detectColor, detectUnicode } from "@clerc/terminal";
+import { createTheme } from "@clerc/theme";
 
 const theme = createTheme(detectColor(), { brand: ["bold", "cyan"] });
 const arrow = detectUnicode() ? "›" : ">";

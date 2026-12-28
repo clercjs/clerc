@@ -44,7 +44,7 @@ const app = cli("[files...]", {
     },
   },
   run(ctx) {
-    ctx.terminal.stdout(
+    ctx.terminal.stdout.writeLine(
       `Bumping version:\n${JSON.stringify({ args: ctx.args, flags: ctx.flags }, null, 2)}`,
     );
   },

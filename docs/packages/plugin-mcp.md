@@ -56,7 +56,7 @@ const status = command("status", {
     mcp: { readOnly: true, idempotent: true },
   },
   run(ctx) {
-    ctx.terminal.stdout("healthy");
+    ctx.terminal.stdout.writeLine("healthy");
   },
 });
 
