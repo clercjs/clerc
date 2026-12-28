@@ -189,7 +189,7 @@ export function completions(options: CompletionsOptions = {}): Command[] {
     commands: [installCmd, uninstallCmd],
     meta: { mcp: { enabled: false } },
     run(ctx) {
-      ctx.terminal.stdout(
+      ctx.terminal.stdout.writeLine(
         renderCompletionScript(ctx.args.shell, ctx.model, options.executable),
       );
     },
@@ -203,9 +203,9 @@ export function completions(options: CompletionsOptions = {}): Command[] {
         const resolved = await resolveCompletions(ctx.model, ctx.args.input, {
           terminal: ctx.terminal,
         });
-        ctx.terminal.stdout(formatCompletionOutput(resolved));
+        ctx.terminal.stdout.writeLine(formatCompletionOutput(resolved));
       } catch {
-        ctx.terminal.stdout(`:${ShellCompDirective.Error}`);
+        ctx.terminal.stdout.writeLine(`:${ShellCompDirective.Error}`);
       }
     },
   });

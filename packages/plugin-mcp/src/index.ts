@@ -110,7 +110,7 @@ export const mcp = (options: McpOptions = {}): Command =>
       const { include, exclude } = flags;
 
       if (flags.printConfig) {
-        terminal.stdout(
+        terminal.stdout.writeLine(
           formatClientConfig({
             name: model.meta.name,
             bin,
@@ -138,7 +138,7 @@ export const mcp = (options: McpOptions = {}): Command =>
 
       await (flags.http
         ? serveHttp(factory, flags.port, (url) =>
-            terminal.stderr(`MCP server listening on ${url}`),
+            terminal.stderr.writeLine(`MCP server listening on ${url}`),
           )
         : serveStdio(factory));
     },

@@ -67,7 +67,8 @@ describe("@clerc/plugin-update-notifier", () => {
     expect(firstBanner).toMatchInlineSnapshot(`
       " warn ╭─ Update available: 2.0.0 → 2.1.0 ──╮
             │  Run npm i -g acme-cli to update   │
-            ╰────────────────────────────────────╯"
+            ╰────────────────────────────────────╯
+      "
     `);
 
     terminal.clear();
@@ -111,7 +112,8 @@ describe("@clerc/plugin-update-notifier", () => {
     expect(preTerm.stderrText()).toMatchInlineSnapshot(`
       " warn ╭─ Update available: 2.1.0-beta.1 → 2.1.0 ─╮
             │  Run npm i -g acme-cli to update         │
-            ╰──────────────────────────────────────────╯"
+            ╰──────────────────────────────────────────╯
+      "
     `);
   });
 

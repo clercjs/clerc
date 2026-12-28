@@ -33,7 +33,7 @@ const createDemoCli = (options?: McpOptions, extra: Command[] = []): Cli =>
     version: "1.0.0",
     flags: { verbose: { type: Boolean, description: "Verbose output" } },
     run({ args, terminal }) {
-      terminal.stdout(args.files.join(","));
+      terminal.stdout.writeLine(args.files.join(","));
     },
     commands: [
       mcp(options),
@@ -47,7 +47,9 @@ const createDemoCli = (options?: McpOptions, extra: Command[] = []): Cli =>
         },
         meta: { mcp: { readOnly: true } },
         run({ args, flags, terminal }) {
-          terminal.stdout(JSON.stringify({ parameters: args, flags }));
+          terminal.stdout.writeLine(
+            JSON.stringify({ parameters: args, flags }),
+          );
         },
       }),
       command("remote add <name>", {
@@ -456,7 +458,7 @@ describe("@clerc/plugin-mcp", () => {
         name: "demo",
         commands: [command("build", { run() {} })],
         run({ args, terminal }) {
-          terminal.stdout(JSON.stringify(args));
+          terminal.stdout.writeLine(JSON.stringify(args));
         },
       });
       const model = app.buildModel();

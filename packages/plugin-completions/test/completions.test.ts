@@ -150,7 +150,7 @@ describe("plugin-completions v2", () => {
     terminal.clear();
     await app.run(["complete", "--", "--dry"], { terminal });
 
-    expect(terminal.stdoutText()).toBe("--dry-run\tDry run\n:4");
+    expect(terminal.stdoutText()).toBe("--dry-run\tDry run\n:4\n");
 
     terminal.clear();
     await app.run(["complete", "--", "build", "--no-"], { terminal });
@@ -158,13 +158,14 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "--no-dry-run	Dry run
       --no-cache	Use cache
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
     await app.run(["complete", "--", "b", ""], { terminal });
 
-    expect(terminal.stdoutText()).toBe("dev\nprod\n:4");
+    expect(terminal.stdoutText()).toBe("dev\nprod\n:4\n");
   });
 
   it("supports static declarative complete values on flags, args, and commands without dynamic fallback", async () => {
@@ -213,25 +214,25 @@ describe("plugin-completions v2", () => {
 
     await app.run(["complete", "--", "deploy", "eu"], { terminal });
 
-    expect(terminal.stdoutText()).toBe("eu-west-1\tEurope\n:4");
+    expect(terminal.stdoutText()).toBe("eu-west-1\tEurope\n:4\n");
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--config", ""], { terminal });
 
     expect(terminal.stdoutText()).toBe(
-      `ts\njson\n:${ShellCompDirective.FilterFileExt}`,
+      `ts\njson\n:${ShellCompDirective.FilterFileExt}\n`,
     );
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--out-dir", ""], { terminal });
 
-    expect(terminal.stdoutText()).toBe(`:${ShellCompDirective.FilterDirs}`);
+    expect(terminal.stdoutText()).toBe(`:${ShellCompDirective.FilterDirs}\n`);
 
     terminal.clear();
     await app.run(["complete", "--", "open", ""], { terminal });
 
     expect(terminal.stdoutText()).toBe(
-      `alpha\nbeta\n:${ShellCompDirective.NoFileComp | ShellCompDirective.KeepOrder | ShellCompDirective.NoSpace}`,
+      `alpha\nbeta\n:${ShellCompDirective.NoFileComp | ShellCompDirective.KeepOrder | ShellCompDirective.NoSpace}\n`,
     );
 
     for (const shell of ["zsh", "bash", "fish", "powershell"] as const) {
@@ -292,7 +293,8 @@ describe("plugin-completions v2", () => {
       db	Database management
       version	Show version
       help	Show help for a command
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
@@ -301,7 +303,8 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "deploy	Deploy application
       db	Database management
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
@@ -310,13 +313,14 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "migrate	Run pending migrations
       seed	Seed development data
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
     await app.run(["complete", "--", "help", "db", "m"], { terminal });
 
-    expect(terminal.stdoutText()).toBe("migrate\tRun pending migrations\n:4");
+    expect(terminal.stdoutText()).toBe("migrate\tRun pending migrations\n:4\n");
   });
 
   it("supports async custom complete() on commands, args, and flags with typed context and file directives", async () => {
@@ -414,32 +418,33 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "us-east-1	US East
       eu-west-1	Europe
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--region=eu"], { terminal });
 
-    expect(terminal.stdoutText()).toBe("eu-west-1\tEurope\n:4");
+    expect(terminal.stdoutText()).toBe("eu-west-1\tEurope\n:4\n");
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--config", ""], { terminal });
 
     expect(terminal.stdoutText()).toBe(
-      `ts\njson\n:${ShellCompDirective.FilterFileExt}`,
+      `ts\njson\n:${ShellCompDirective.FilterFileExt}\n`,
     );
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "--tags=v1,l"], { terminal });
 
-    expect(terminal.stdoutText()).toBe("v1,latest\n:4");
+    expect(terminal.stdoutText()).toBe("v1,latest\n:4\n");
 
     terminal.clear();
     await app.run(["complete", "--", "deploy", "prod", "-r", "eu-west-1", ""], {
       terminal,
     });
 
-    expect(terminal.stdoutText()).toBe("prod-eu-west-1-api\n:4");
+    expect(terminal.stdoutText()).toBe("prod-eu-west-1-api\n:4\n");
 
     terminal.clear();
     await app.run(["complete", "--", "checkout", ""], { terminal });
@@ -447,7 +452,8 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "main	Default branch
       release/v2	Release branch
-      :36"
+      :36
+      "
     `);
   });
 
@@ -464,7 +470,8 @@ describe("plugin-completions v2", () => {
 
       usage test completions [command] [options] <shell>
 
-            For more information, try 'test completions --help'."
+            For more information, try 'test completions --help'.
+      "
     `);
   });
 
@@ -505,7 +512,8 @@ describe("plugin-completions v2", () => {
       --tags	Tags
       --verbose	Verbose
       --help	Show help
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
@@ -518,7 +526,8 @@ describe("plugin-completions v2", () => {
       help	Show help for a command
       staging
       prod
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
@@ -526,7 +535,7 @@ describe("plugin-completions v2", () => {
       terminal,
     });
 
-    expect(terminal.stdoutText()).toBe(":4");
+    expect(terminal.stdoutText()).toBe(":4\n");
   });
 
   it("stops flag completion once stopParsing triggers for presets and predicates", async () => {
@@ -558,13 +567,14 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "--quiet	Quiet
       --help	Show help
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
     await app.run(["complete", "--", "exec", "git", "--"], { terminal });
 
-    expect(terminal.stdoutText()).toBe(":4");
+    expect(terminal.stdoutText()).toBe(":4\n");
 
     terminal.clear();
     await app.run(["complete", "--", "dev", "--"], { terminal });
@@ -572,13 +582,14 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "--config	Config file
       --help	Show help
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
     await app.run(["complete", "--", "dev", "--watch", "--"], { terminal });
 
-    expect(terminal.stdoutText()).toBe(":4");
+    expect(terminal.stdoutText()).toBe(":4\n");
 
     terminal.clear();
     await app.run(["complete", "--", "run", "prod", "--"], { terminal });
@@ -586,7 +597,8 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "--verbose	Verbose
       --help	Show help
-      :4"
+      :4
+      "
     `);
 
     terminal.clear();
@@ -594,7 +606,7 @@ describe("plugin-completions v2", () => {
       terminal,
     });
 
-    expect(terminal.stdoutText()).toBe(":4");
+    expect(terminal.stdoutText()).toBe(":4\n");
   });
 
   it("completes scoped flags and subcommands when scoped flags precede subcommand names", async () => {
@@ -625,7 +637,8 @@ describe("plugin-completions v2", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "ls	List PRs
       merge	Merge PR
-      :4"
+      :4
+      "
     `);
   });
 
@@ -665,7 +678,8 @@ describe("plugin-completions v2", () => {
         bash
         fish
         powershell
-        :4"
+        :4
+        "
       `);
 
       const noShellTerm = createMemoryTerminal({ env: {} });
@@ -678,7 +692,8 @@ describe("plugin-completions v2", () => {
       expect(noShellTerm.stderrText()).toMatchInlineSnapshot(`
         "error could not detect shell from environment
 
-          tip specify a shell explicitly: 'acme completions install <zsh|bash|fish|powershell>'"
+          tip specify a shell explicitly: 'acme completions install <zsh|bash|fish|powershell>'
+        "
       `);
 
       const fishEnv = {
@@ -730,7 +745,10 @@ describe("plugin-completions v2", () => {
 
       expect(fishUninstallAgain.ok).toBeTruthy();
       expect(fishTerm.stdoutText()).toMatchInlineSnapshot(
-        `" info No fish completions found to remove"`,
+        `
+        " info No fish completions found to remove
+        "
+      `,
       );
 
       const zshDir = join(dir, "zdot");
@@ -1136,19 +1154,19 @@ describe("plugin-completions v2", () => {
     const term = createMemoryTerminal();
     await app.run(["complete", "--", "run", "foo-bar="], { terminal: term });
 
-    expect(term.stdoutText()).toBe("foo-bar=baz\nfoo-bar=qux\n:4");
+    expect(term.stdoutText()).toBe("foo-bar=baz\nfoo-bar=qux\n:4\n");
 
     term.clear();
     await app.run(["complete", "--", "run", "--", "-a=foo"], {
       terminal: term,
     });
 
-    expect(term.stdoutText()).toBe("-a=foobar\n:4");
+    expect(term.stdoutText()).toBe("-a=foobar\n:4\n");
 
     term.clear();
     await app.run(["complete", "--", "run", "--env=A=B"], { terminal: term });
 
-    expect(term.stdoutText()).toBe("A=B1\nA=B2\n:4");
+    expect(term.stdoutText()).toBe("A=B1\nA=B2\n:4\n");
   });
 
   it.skipIf(!hasShell("fish"))(
@@ -1234,14 +1252,14 @@ describe("plugin-completions v2", () => {
     await app.run(["complete", "--", "open", ""], { terminal: term });
 
     expect(term.stdoutText()).toBe(
-      `ts\njson\n:${ShellCompDirective.FilterFileExt}`,
+      `ts\njson\n:${ShellCompDirective.FilterFileExt}\n`,
     );
 
     term.clear();
     await app.run(["complete", "--", "open", "app"], { terminal: term });
 
     expect(term.stdoutText()).toBe(
-      `ts\njson\n:${ShellCompDirective.FilterFileExt}`,
+      `ts\njson\n:${ShellCompDirective.FilterFileExt}\n`,
     );
 
     term.clear();
@@ -1249,7 +1267,9 @@ describe("plugin-completions v2", () => {
       terminal: term,
     });
 
-    expect(term.stdoutText()).toBe(`ts\n:${ShellCompDirective.FilterFileExt}`);
+    expect(term.stdoutText()).toBe(
+      `ts\n:${ShellCompDirective.FilterFileExt}\n`,
+    );
   });
 
   it.skipIf(!hasShell("fish"))(
