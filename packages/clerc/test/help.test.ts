@@ -70,23 +70,23 @@ describe("built-in v2 editorial help", () => {
       "acme build v2.0.0  alias: b
       Compile source files
 
-      USAGE
+      Usage:
         acme build [options] <entry>
 
-      ARGUMENTS
+      Arguments:
         <entry>                     Entry file path
 
-      OPTIONS
+      Options:
         -o, --output <string>       Output directory
         -p, --port <number>         Server port  [default: 3000] [env: PORT]
         -v, --verbose               Enable verbose output
             --format <json|yaml>    Output format  [default: json]
 
-      INPUT OPTIONS
+      Input Options:
             --src <string>          Source directory
             --cache, --no-cache     Use build cache  [default: true]
 
-      GLOBAL OPTIONS
+      Global Options:
         -h, --help                  Show help
       "
     `);
@@ -98,25 +98,25 @@ describe("built-in v2 editorial help", () => {
       "acme v2.0.0
       Build and deploy modern TypeScript apps
 
-      USAGE
+      Usage:
         acme <command> [options]
 
-      CORE
+      Core:
         build (b)        Compile source files
 
-      OTHER COMMANDS
+      Other Commands:
         version          Show version
         help             Show help for a command
 
-      OPTIONS
+      Options:
         -V, --version    Show version
         -h, --help       Show help
 
-      EXAMPLES
+      Examples:
         # Build with custom port
         $ acme build src/index.ts -p 8080
 
-      NOTES
+      Notes:
         Set NO_COLOR=1 to disable ANSI colors.
       "
     `);
@@ -141,15 +141,15 @@ describe("built-in v2 editorial help", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "acme v1.0.0
 
-      USAGE
+      Usage:
         acme <command> [options]
 
-      COMMANDS
+      Commands:
         db         Database tools
         version    Show version
         help       Show help for a command
 
-      OPTIONS
+      Options:
             --experimental-module-resolution <string>
                                               Resolution strategy
         -V, --version                         Show version
@@ -176,25 +176,25 @@ describe("built-in v2 editorial help", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "acme v2.0.0
 
-      USAGE
+      Usage:
         acme <command> [options]
 
-      COMMANDS
+      Commands:
         deploy          Deploy app
         version         Show version
         help            Show help for a command
 
-      OPTIONS
+      Options:
         -V, --version   Show version
         -h, --help      Show help
 
-      EXAMPLES
+      Examples:
         # Preview a production deploy
         $ acme deploy prod --port 8080 -n
 
         $ acme deploy staging
 
-      NOTES
+      Notes:
         Keep it tidy.
       "
     `);
@@ -218,14 +218,14 @@ describe("built-in v2 editorial help", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "test db v1.0.0
 
-      USAGE
+      Usage:
         test db <command> [options]
 
-      SUBCOMMANDS
+      Subcommands:
         migrate      Run migrations
         seed         Seed data
 
-      OPTIONS
+      Options:
         -h, --help   Show help
       "
     `);
@@ -242,10 +242,10 @@ describe("built-in v2 editorial help", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "test exec v1.0.0
 
-      USAGE
+      Usage:
         test exec [options] [--]
 
-      OPTIONS
+      Options:
         -h, --help   Show help
       "
     `);
@@ -261,16 +261,16 @@ describe("built-in v2 editorial help", () => {
       "test help v1.0.0
       Show help for a command
 
-      USAGE
+      Usage:
         test help [options] [command...]
 
-      ARGUMENTS
+      Arguments:
         [command...]   Command to inspect
 
-      OPTIONS
+      Options:
         -h, --help     Show help
 
-      EXAMPLES
+      Examples:
         # Show general help
         $ test help
 
@@ -322,22 +322,22 @@ describe("built-in v2 editorial help", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "acme v2.0.0
 
-      USAGE
+      Usage:
         acme <command> [options]
 
-      COMMANDS
+      Commands:
         deploy    Deploy application
         legacy    Old helper  [deprecated: use deploy instead]
         version   Show version
         help      Show help for a command
 
-      OPTIONS
+      Options:
         -c, --config <string>   Path to config file  [default: acme.config.ts]
                                 [env: ACME_CONFIG]
         -V, --version           Show version
         -h, --help              Show help
 
-      NOTES
+      Notes:
         This is a deliberately long note line that should wrap cleanly inside narrow
         terminal widths without overflowing.
       "
@@ -350,14 +350,14 @@ describe("built-in v2 editorial help", () => {
       "acme deploy v2.0.0
       Deploy application
 
-      USAGE
+      Usage:
         acme deploy [options] <env> [region]
 
-      ARGUMENTS
+      Arguments:
         <env>                   Target environment  [staging|prod]
         [region]                Cloud region  [default: us-east-1]
 
-      OPTIONS
+      Options:
         -c, --config <string>   Path to config file  [default: acme.config.ts]
                                 [env: ACME_CONFIG]
         -h, --help              Show help
@@ -383,15 +383,15 @@ describe("built-in v2 editorial help", () => {
     expect(customTerm.stdoutText()).toMatchInlineSnapshot(`
       "=== acme ===
 
-      USAGE
+      Usage:
         acme <command> [options]
 
-      COMMANDS
+      Commands:
         ping            Ping server
         version         Show version
         help            Show help for a command
 
-      OPTIONS
+      Options:
         -V, --version   Show version
         -h, --help      Show help
       "
@@ -419,18 +419,18 @@ describe("built-in v2 editorial help", () => {
     expect(nsTerm.stdoutText()).toMatchInlineSnapshot(`
       "firn v1.0.0
 
-      USAGE
+      Usage:
         firn <command> [options]
 
-      ADMIN
+      Admin:
         pr              Inspect and manage PR overlays
         cache
 
-      OTHER COMMANDS
+      Other Commands:
         version         Show version
         help            Show help for a command
 
-      OPTIONS
+      Options:
         -V, --version   Show version
         -h, --help      Show help
       "
@@ -444,10 +444,10 @@ describe("built-in v2 editorial help", () => {
       "firn pr v1.0.0
       Inspect and manage PR overlays
 
-      USAGE
+      Usage:
         firn pr [options]
 
-      OPTIONS
+      Options:
         -h, --help   Show help
       "
     `);
@@ -480,22 +480,22 @@ describe("built-in v2 editorial help", () => {
     expect(term.stdoutText()).toMatchInlineSnapshot(`
       "acme run v1.0.0
 
-      USAGE
+      Usage:
         acme run [options]
 
-      OPTIONS
+      Options:
             --limit <type>   [default: 10]
             --json
 
-      GLOBAL OPTIONS
+      Global Options:
         -h, --help           Show help
 
-      EXAMPLES
+      Examples:
         # Line one
         # Line two
         $ acme run --json
 
-      NOTES
+      Notes:
         First note line
         Second note line
       "

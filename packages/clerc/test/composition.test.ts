@@ -337,22 +337,22 @@ describe("Combinator composition (cli, command, middleware, group, use)", () => 
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "uptarn v1.0.0
 
-      USAGE
+      Usage:
         uptarn <command> [options]
 
-      ADMINISTRATION
+      Administration:
         status     Show status
         node (n)   Manage nodes
 
-      SERVER
+      Server:
         serve      Start hub
 
-      OTHER COMMANDS
+      Other Commands:
         pr         Manage pull requests
         version    Show version
         help       Show help for a command
 
-      OPTIONS
+      Options:
             --config <string>   [default: uptarn.toml]
         -V, --version           Show version
         -h, --help              Show help
@@ -367,20 +367,20 @@ describe("Combinator composition (cli, command, middleware, group, use)", () => 
       "uptarn node v1.0.0  alias: n
       Manage nodes
 
-      USAGE
+      Usage:
         uptarn node [command] [options]
 
-      SUBCOMMANDS
+      Subcommands:
         ls     List nodes  [default]
         fail
 
-      CONNECTION & AUTH
+      Connection & Auth:
             --server <string>       [required] [env: API_SERVER]
             --token <string>        [env: API_TOKEN] [one of: --token, --token-file]
             --token-file <string>   [env: API_TOKEN_FILE]
                                     [one of: --token, --token-file]
 
-      GLOBAL OPTIONS
+      Global Options:
             --config <string>       [default: uptarn.toml]
         -h, --help                  Show help
       "

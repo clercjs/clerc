@@ -73,6 +73,9 @@ export interface RenderHelpOptions extends BaseRenderHelpOptions {
 const SNAP_MAX_COL_WIDTH = 24;
 const SNAP_MAX_DIFF = 10;
 
+const formatHeading = (title: string): string =>
+  title.endsWith(":") ? title : `${title}:`;
+
 function formatDeprecatedTag(
   deprecated: boolean | string | undefined,
   theme: Theme,
@@ -183,7 +186,7 @@ function renderOptionGroups(
         ? `  ${group.tags.map((t) => ctx.theme.muted(`[${t}]`)).join(" ")}`
         : "";
 
-      return `${ctx.theme.heading(group.title.toUpperCase())}${badge}\n${lines.join("\n")}`;
+      return `${ctx.theme.heading(formatHeading(group.title))}${badge}\n${lines.join("\n")}`;
     })
     .filter((block): block is string => Boolean(block));
 
@@ -248,10 +251,9 @@ function renderExampleLines(
 export const defaultHelpSections: HelpSectionRenderers = {
   header(doc, { theme, columns }) {
     const { name, commandPath, version, description, aliases } = doc.header;
-    const titleLeft =
-      commandPath.length === 0
-        ? theme.brand(name)
-        : `${theme.muted(name)} ${theme.brand(commandPath.join(" "))}`;
+    const titleLeft = theme.brand(
+      commandPath.length === 0 ? name : `${name} ${commandPath.join(" ")}`,
+    );
     const titleParts = [
       titleLeft,
       version ? theme.muted(version) : undefined,
@@ -356,9 +358,7 @@ export const defaultHelpSections: HelpSectionRenderers = {
       note
         .split("\n")
         .flatMap((paragraph) =>
-          wrapLine(paragraph, noteWidth).map(
-            (line) => `  ${ctx.theme.muted(line)}`,
-          ),
+          wrapLine(paragraph, noteWidth).map((line) => `  ${line}`),
         ),
     );
 
@@ -439,7 +439,7 @@ export function renderHelpDocument(
       }),
     section: (heading, lines) =>
       lines.length > 0
-        ? `${theme.heading(heading.toUpperCase())}\n${lines.join("\n")}`
+        ? `${theme.heading(formatHeading(heading))}\n${lines.join("\n")}`
         : undefined,
   };
 

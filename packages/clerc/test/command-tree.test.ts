@@ -63,14 +63,14 @@ describe("CommandTree", () => {
       "test db v1.0.0
       Database commands
 
-      USAGE
+      Usage:
         test db <command> [options]
 
-      SUBCOMMANDS
+      Subcommands:
         migrate (m)   Run migrations
         seed          Seed database
 
-      OPTIONS
+      Options:
         -h, --help    Show help
       "
     `);
@@ -264,16 +264,16 @@ describe("CommandTree", () => {
     expect(term.stdoutText()).toMatchInlineSnapshot(`
       "vite v1.0.0
 
-      USAGE
+      Usage:
         vite [command] [options]
 
-      COMMANDS
+      Commands:
         build           Build app
         dev             Start dev server  [default]
         version         Show version
         help            Show help for a command
 
-      OPTIONS
+      Options:
         -V, --version   Show version
         -h, --help      Show help
       "

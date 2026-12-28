@@ -243,13 +243,13 @@ describe("Clerc execution pipeline", () => {
     expect(helpTerm.stdoutText()).toMatchInlineSnapshot(`
       "test deploy v1.0.0
 
-      USAGE
+      Usage:
         test deploy [options] [env]
 
-      ARGUMENTS
+      Arguments:
         [env]
 
-      OPTIONS
+      Options:
             --token <string>      [required] [env: DEPLOY_TOKEN]
             --port <number>
             --all
@@ -257,7 +257,7 @@ describe("Clerc execution pipeline", () => {
             --tls-key <string>    [with: --tls-cert]
             --tls-cert <string>   [with: --tls-key]
 
-      GLOBAL OPTIONS
+      Global Options:
             --json                [conflicts: --yaml]
             --yaml                [conflicts: --json]
         -h, --help                Show help
@@ -650,15 +650,15 @@ describe("Clerc execution pipeline", () => {
     expect(helpTerm.stdoutText()).toMatchInlineSnapshot(`
       "test deploy v1.0.0
 
-      USAGE
+      Usage:
         test deploy [options] <token> [region] [files...]
 
-      ARGUMENTS
+      Arguments:
         <token>                          Auth token  [env: DEPLOY_TOKEN]
         [region]                         Target region  [default: us-east-1]
         [files...]                       Entry files
 
-      OPTIONS
+      Options:
         -o, --output, --out, --out-file <string>
             --tags <string...>           [env: DEPLOY_TAGS]
             --nums <number...>
@@ -666,7 +666,7 @@ describe("Clerc execution pipeline", () => {
             --color[=<string>]           [default: auto]
             --pattern <string>
 
-      GLOBAL OPTIONS
+      Global Options:
         -h, --help                       Show help
       "
     `);
@@ -848,13 +848,13 @@ describe("Clerc execution pipeline", () => {
     expect(hostTerm.stdoutText()).toMatchInlineSnapshot(`
       "test connect v1.0.0
 
-      USAGE
+      Usage:
         test connect [options]
 
-      OPTIONS
+      Options:
         -h, --host <string>   DB host
 
-      GLOBAL OPTIONS
+      Global Options:
             --help            Show help
       "
     `);

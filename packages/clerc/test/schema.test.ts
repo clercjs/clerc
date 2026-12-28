@@ -367,22 +367,22 @@ describe("Types and Standard Schema v1", () => {
     expect(terminal.stdoutText()).toMatchInlineSnapshot(`
       "test edit v1.0.0
 
-      USAGE
+      Usage:
         test edit [options]
 
-      OPTIONS
+      Options:
             --token <string>          [env: API_TOKEN] [one of: --token, --token-file]
             --token-file <string>     [env: API_TOKEN_FILE]
                                       [one of: --token, --token-file]
 
-      MONITOR FIELDS  [at least one]
+      Monitor Fields:  [at least one]
             --name <string>
             --url <string>
             --status-min <100..599>
             --status-max <100..599>
             --body <string>
 
-      GLOBAL OPTIONS
+      Global Options:
         -h, --help                    Show help
       "
     `);
