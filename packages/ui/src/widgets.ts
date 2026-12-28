@@ -1,64 +1,19 @@
 import type { Theme } from "@clerc/theme";
 import stringWidth from "fast-string-width";
 
-import { LOG_GUTTER, LOG_LABEL_WIDTH } from "./format";
+import type { UiGlyphs } from "./format";
+import { LOG_GUTTER, LOG_LABEL_WIDTH, faint, wrapText } from "./format";
 import type { LogEntry, LogKind, SpinnerHandle, SpinnerOptions } from "./types";
 
-function wrapBoxLine(line: string, maxWidth: number): string[] {
-  if (stringWidth(line) <= maxWidth) {
-    return [line];
-  }
-  const words = line.split(/(\s+)/);
-  const out: string[] = [];
-  let current = "";
-  let currentWidth = 0;
-
-  for (const part of words) {
-    if (!part) {
-      continue;
-    }
-    const partWidth = stringWidth(part);
-    if (currentWidth === 0) {
-      if (part.trim().length === 0) {
-        continue;
-      }
-      current = part;
-      currentWidth = partWidth;
-    } else if (currentWidth + partWidth <= maxWidth) {
-      current += part;
-      currentWidth += partWidth;
-    } else {
-      out.push(current.trimEnd());
-      if (part.trim().length === 0) {
-        current = "";
-        currentWidth = 0;
-      } else {
-        current = part;
-        currentWidth = partWidth;
-      }
-    }
-  }
-  if (current.length > 0) {
-    out.push(current.trimEnd());
-  }
-
-  return out.length > 0 ? out : [""];
-}
-
-export function renderBoxLines(options: {
-  readonly body: string;
-  readonly title?: string;
-  readonly columns: number;
-  readonly unicode: boolean;
-  readonly faint: (text: string) => string;
-}): string[] {
-  const { body, title = "", columns, unicode, faint } = options;
+export function renderBoxLines(
+  body: string,
+  title: string | undefined,
+  columns: number,
+  glyphs: UiGlyphs,
+  theme: Theme,
+): string[] {
   const maxInner = Math.max(38, columns - LOG_GUTTER.length - 2);
-  const maxContent = Math.max(10, maxInner - 4);
-  const bodyLines = body
-    .split("\n")
-    .flatMap((line) => wrapBoxLine(line, maxContent));
-
+  const bodyLines = wrapText(body, Math.max(10, maxInner - 4));
   const titleWidth = title ? stringWidth(title) : 0;
   const maxBodyWidth = bodyLines.reduce(
     (max, line) => Math.max(max, stringWidth(line)),
@@ -70,26 +25,16 @@ export function renderBoxLines(options: {
     inner += 1;
   }
 
-  const h = unicode ? "─" : "-";
-  const v = unicode ? "│" : "|";
-  const tl = unicode ? "╭" : "+";
-  const tr = unicode ? "╮" : "+";
-  const bl = unicode ? "╰" : "+";
-  const br = unicode ? "╯" : "+";
-
+  const { h, v, tl, tr, bl, br } = glyphs.box;
   const top = title
-    ? `${faint(`${tl}${h}`)}${title}${faint(`${h.repeat(Math.max(1, inner - 1 - titleWidth))}${tr}`)}`
-    : faint(`${tl}${h.repeat(inner)}${tr}`);
+    ? `${faint(theme, `${tl}${h}`)}${title}${faint(theme, `${h.repeat(Math.max(1, inner - 1 - titleWidth))}${tr}`)}`
+    : faint(theme, `${tl}${h.repeat(inner)}${tr}`);
+  const rows = bodyLines.map(
+    (line) =>
+      `${faint(theme, v)}  ${line}${" ".repeat(Math.max(0, inner - 2 - stringWidth(line)))}${faint(theme, v)}`,
+  );
 
-  const rows = bodyLines.map((line) => {
-    const pad = Math.max(0, inner - 2 - stringWidth(line));
-
-    return `${faint(v)}  ${line}${" ".repeat(pad)}${faint(v)}`;
-  });
-
-  const bottom = faint(`${bl}${h.repeat(inner)}${br}`);
-
-  return [top, ...rows, bottom];
+  return [top, ...rows, faint(theme, `${bl}${h.repeat(inner)}${br}`)];
 }
 
 const HIDE_CURSOR = "\x1B[?25l";
@@ -98,37 +43,27 @@ const CLEAR_LINE = "\r\x1B[2K";
 
 function formatElapsed(startMs: number): string {
   const sec = Math.floor((Date.now() - startMs) / 1000);
-  if (sec < 60) {
-    return `[${sec}s]`;
-  }
-  const min = Math.floor(sec / 60);
 
-  return `[${min}m ${sec % 60}s]`;
+  return sec < 60 ? `[${sec}s]` : `[${Math.floor(sec / 60)}m ${sec % 60}s]`;
 }
 
-export function createLoggerSpinner(params: {
-  readonly options?: SpinnerOptions;
+export interface SpinnerHost {
   readonly theme: Theme;
-  readonly unicode: boolean;
+  readonly glyphs: UiGlyphs;
   readonly write: (text: string) => void;
-  readonly shouldLogInfo: () => boolean;
+  readonly canLogInfo: () => boolean;
   readonly canAnimate: () => boolean;
-  readonly formatScope: () => string;
+  readonly scopePrefix: string;
   readonly emit: (kind: LogKind, msg: unknown) => LogEntry;
-}): SpinnerHandle & { readonly active: boolean } {
-  const {
-    options,
-    theme,
-    unicode,
-    write,
-    shouldLogInfo,
-    canAnimate,
-    formatScope,
-    emit,
-  } = params;
+}
 
-  const frames =
-    options?.frames ?? (unicode ? ["◒", "◐", "◓", "◑"] : ["-", "\\", "|", "/"]);
+export function createLoggerSpinner(
+  host: SpinnerHost,
+  options?: SpinnerOptions,
+): SpinnerHandle & { readonly active: boolean } {
+  const { theme, glyphs, write, canLogInfo, canAnimate, scopePrefix, emit } =
+    host;
+  const frames = options?.frames ?? glyphs.spinnerFrames;
   const delay = options?.delay ?? 80;
   const indicator = options?.indicator ?? "dots";
 
@@ -147,15 +82,14 @@ export function createLoggerSpinner(params: {
     const pad = " ".repeat(
       Math.max(0, LOG_LABEL_WIDTH - 1 - stringWidth(frame)),
     );
-    const styledFrame = `${pad}${theme.bold(theme.brand(frame))}`;
-    const scopePrefix = formatScope();
-    const body =
-      currentMsg.length > 0
-        ? `${scopePrefix}${currentMsg}`
-        : scopePrefix.trimEnd();
+    const body = currentMsg
+      ? `${scopePrefix}${currentMsg}`
+      : scopePrefix.trimEnd();
     const suffix =
       indicator === "timer" ? ` ${theme.muted(formatElapsed(startedAt))}` : "";
-    write(`${CLEAR_LINE}${styledFrame} ${body}${suffix}`);
+    write(
+      `${CLEAR_LINE}${pad}${theme.bold(theme.brand(frame))} ${body}${suffix}`,
+    );
   }
 
   function finish(): void {
@@ -174,7 +108,7 @@ export function createLoggerSpinner(params: {
     start(msg = "") {
       finish();
       cancelled = false;
-      if (!shouldLogInfo()) {
+      if (!canLogInfo()) {
         return;
       }
       active = true;
@@ -201,7 +135,7 @@ export function createLoggerSpinner(params: {
           }
         }
       } else {
-        activeEntry = msg.length > 0 ? emit("step", msg) : undefined;
+        activeEntry = msg ? emit("step", msg) : undefined;
       }
     },
     message(msg) {
@@ -211,7 +145,7 @@ export function createLoggerSpinner(params: {
       currentMsg = msg;
       if (timer) {
         renderFrame();
-      } else if (msg.length > 0) {
+      } else if (msg) {
         activeEntry?.line(msg);
       }
     },

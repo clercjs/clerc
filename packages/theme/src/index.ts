@@ -61,7 +61,7 @@ function buildTheme(enabled: boolean, styles?: ThemeStyleMap): Theme {
 }
 
 const PLAIN_THEME = buildTheme(false);
-let cachedDefaultColorTheme: Theme | undefined;
+const DEFAULT_COLOR_THEME = buildTheme(true, defaultThemeStyles);
 
 export function createTheme(
   enabled: boolean,
@@ -71,10 +71,10 @@ export function createTheme(
     return PLAIN_THEME;
   }
   if (!overrides) {
-    return (cachedDefaultColorTheme ??= buildTheme(true, defaultThemeStyles));
+    return DEFAULT_COLOR_THEME;
   }
 
-  const merged: Record<string, StyleFormat> = { ...defaultThemeStyles };
+  const merged: Record<ThemeToken, StyleFormat> = { ...defaultThemeStyles };
   let hasOverride = false;
   for (const token of THEME_TOKENS) {
     const value = overrides[token];
@@ -84,9 +84,5 @@ export function createTheme(
     }
   }
 
-  if (!hasOverride) {
-    return (cachedDefaultColorTheme ??= buildTheme(true, defaultThemeStyles));
-  }
-
-  return buildTheme(true, merged as unknown as ThemeStyleMap);
+  return hasOverride ? buildTheme(true, merged) : DEFAULT_COLOR_THEME;
 }

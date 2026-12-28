@@ -4,6 +4,7 @@ import {
   createMemoryTerminal,
   createTerminal,
   createTerminalStream,
+  detectCI,
   detectColor,
   detectUnicode,
 } from "../src";
@@ -24,6 +25,30 @@ describe("@clerc/terminal", () => {
     expect(detectColor({}, true)).toBeTruthy();
     expect(detectColor({ TERM: "" }, true)).toBeTruthy();
     expect(detectColor({}, false)).toBeFalsy();
+  });
+
+  it("detects CI environments and exposes isCI on terminals", () => {
+    expect(detectCI({})).toBeFalsy();
+    expect(detectCI({ CI: "" })).toBeFalsy();
+    expect(detectCI({ CI: "0" })).toBeFalsy();
+    expect(detectCI({ CI: "false" })).toBeFalsy();
+    expect(detectCI({ CI: "FALSE" })).toBeFalsy();
+    expect(detectCI({ CI: "false", GITHUB_ACTIONS: "true" })).toBeFalsy();
+    expect(detectCI({ CI: "true" })).toBeTruthy();
+    expect(detectCI({ CI: "1" })).toBeTruthy();
+    expect(detectCI({ GITHUB_ACTIONS: "true" })).toBeTruthy();
+    expect(detectCI({ CONTINUOUS_INTEGRATION: "1" })).toBeTruthy();
+
+    expect(createMemoryTerminal().isCI).toBeFalsy();
+    expect(createMemoryTerminal({ env: { CI: "true" } }).isCI).toBeTruthy();
+    expect(createMemoryTerminal({ env: { CI: "false" } }).isCI).toBeFalsy();
+    expect(
+      createMemoryTerminal({ env: { CI: "true" }, isCI: false }).isCI,
+    ).toBeFalsy();
+    expect(
+      createTerminal({ env: { GITHUB_ACTIONS: "true" } }).isCI,
+    ).toBeTruthy();
+    expect(createTerminal({ env: {}, isCI: true }).isCI).toBeTruthy();
   });
 
   it("detects Windows Unicode terminals", () => {

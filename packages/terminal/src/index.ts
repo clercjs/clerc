@@ -13,6 +13,7 @@ export interface Terminal {
   readonly cwd: () => string;
   readonly isTTY: boolean;
   readonly isInputTTY: boolean;
+  readonly isCI: boolean;
   readonly readStdin: () => Promise<string>;
   readonly color: boolean;
   readonly unicode: boolean;
@@ -32,6 +33,35 @@ export interface MemoryTerminalOptions extends Partial<
 > {
   readonly cwd?: string;
   readonly stdin?: string;
+}
+
+const CI_ENV_KEYS = [
+  "CI",
+  "CONTINUOUS_INTEGRATION",
+  "GITHUB_ACTIONS",
+  "GITLAB_CI",
+  "CIRCLECI",
+  "TRAVIS",
+  "TF_BUILD",
+  "BUILDKITE",
+  "JENKINS_URL",
+  "CODEBUILD_BUILD_ID",
+] as const;
+
+function isTruthyEnv(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase() ?? "";
+
+  return normalized !== "" && normalized !== "0" && normalized !== "false";
+}
+
+export function detectCI(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  if (env.CI !== undefined && !isTruthyEnv(env.CI)) {
+    return false;
+  }
+
+  return CI_ENV_KEYS.some((key) => isTruthyEnv(env[key]));
 }
 
 export function detectColor(
@@ -55,7 +85,7 @@ export function detectUnicode(
   }
 
   return (
-    Boolean(env.CI) ||
+    detectCI(env) ||
     Boolean(env.WT_SESSION) ||
     Boolean(env.TERMINUS_SUBLIME) ||
     env.ConEmuTask === "{cmd::Cmder}" ||
@@ -107,6 +137,7 @@ export function createTerminal(overrides: Partial<Terminal> = {}): Terminal {
   const env = overrides.env ?? process.env;
   const isTTY = overrides.isTTY ?? Boolean(process.stdout.isTTY);
   const isInputTTY = overrides.isInputTTY ?? Boolean(process.stdin.isTTY);
+  const isCI = overrides.isCI ?? detectCI(env);
   const color = overrides.color ?? detectColor(env, isTTY);
   const unicode = overrides.unicode ?? detectUnicode(env);
   const columns = overrides.columns ?? process.stdout.columns ?? 80;
@@ -127,6 +158,7 @@ export function createTerminal(overrides: Partial<Terminal> = {}): Terminal {
     cwd: overrides.cwd ?? (() => process.cwd()),
     isTTY,
     isInputTTY,
+    isCI,
     readStdin: overrides.readStdin ?? readProcessStdin,
     color,
     unicode,
@@ -139,10 +171,12 @@ export function createMemoryTerminal(
 ): MemoryTerminal {
   let stdoutBuffer = "";
   let stderrBuffer = "";
+  const env = options.env ?? {};
   const cwdValue = options.cwd ?? "/";
   const isTTY = options.isTTY ?? false;
   const isInputTTY =
     options.isInputTTY ?? (options.stdin === undefined ? isTTY : false);
+  const isCI = options.isCI ?? detectCI(env);
   const stdinValue = options.stdin ?? "";
 
   return {
@@ -152,11 +186,12 @@ export function createMemoryTerminal(
     stderr: createTerminalStream((text) => {
       stderrBuffer += text;
     }),
-    env: options.env ?? {},
+    env,
     argv: options.argv ?? [],
     cwd: () => cwdValue,
     isTTY,
     isInputTTY,
+    isCI,
     readStdin: options.readStdin ?? (async () => stdinValue),
     color: options.color ?? false,
     unicode: options.unicode ?? true,

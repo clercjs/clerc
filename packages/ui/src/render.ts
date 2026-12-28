@@ -1,11 +1,13 @@
 import type { Readable, Writable } from "node:stream";
+import { styleText } from "node:util";
 
 import type { State } from "@clack/core";
 import { detectColor, detectUnicode } from "@clerc/terminal";
-import type { Theme } from "@clerc/theme";
+import type { Theme, ThemeToken } from "@clerc/theme";
 import { createTheme } from "@clerc/theme";
 
-import { LOG_GUTTER, formatLabel } from "./format";
+import type { UiGlyphs } from "./format";
+import { LOG_GUTTER, faint, formatLogLabel, getGlyphs } from "./format";
 
 export interface PromptCommonOptions {
   readonly input?: Readable;
@@ -17,21 +19,33 @@ export interface PromptCommonOptions {
   readonly unicode?: boolean;
 }
 
+export interface PromptOption<Value = unknown> {
+  readonly value: Value;
+  readonly label?: string;
+  readonly hint?: string;
+  readonly disabled?: boolean;
+}
+
 export interface RenderStyle {
   readonly theme: Theme;
   readonly unicode: boolean;
-  readonly bar: string;
-  readonly sep: string;
-  readonly radioActive: string;
-  readonly radioInactive: string;
-  readonly checkSelected: string;
-  readonly checkUnselected: string;
-  readonly pointer: string;
-  readonly ellipsis: string;
-  readonly faint: (text: string) => string;
-  readonly rail: string;
-  readonly errorRail: string;
+  readonly glyphs: UiGlyphs;
 }
+
+const PROMPT_STATE_LABELS: Partial<
+  Record<State, readonly [label: string, token: ThemeToken]>
+> = {
+  submit: ["done", "success"],
+  cancel: ["warn", "warn"],
+  error: ["error", "error"],
+  validating: ["wait", "muted"],
+};
+
+const inverse = (text: string): string =>
+  styleText("inverse", text, { validateStream: false });
+
+export const optionLabel = (opt: PromptOption): string =>
+  opt.label ?? String(opt.value);
 
 export function assertInteractiveTty(opts?: PromptCommonOptions): void {
   if (
@@ -47,137 +61,157 @@ export function assertInteractiveTty(opts?: PromptCommonOptions): void {
 export function resolveRenderStyle(opts?: PromptCommonOptions): RenderStyle {
   const color = opts?.color ?? detectColor();
   const unicode = opts?.unicode ?? detectUnicode();
-  const theme = opts?.theme ?? createTheme(color);
-  const faint = (text: string): string => theme.dim(theme.muted(text));
-  const bar = unicode ? "│" : "|";
 
   return {
-    theme,
+    theme: opts?.theme ?? createTheme(color),
     unicode,
-    bar,
-    sep: unicode ? "›" : ">",
-    radioActive: unicode ? "●" : "*",
-    radioInactive: unicode ? "○" : "o",
-    checkSelected: unicode ? "■" : "[x]",
-    checkUnselected: unicode ? "□" : "[ ]",
-    pointer: unicode ? "›" : ">",
-    ellipsis: unicode ? "…" : "...",
-    faint,
-    rail: `${LOG_GUTTER}${faint(bar)} `,
-    errorRail: `${LOG_GUTTER}${theme.error(bar)} `,
+    glyphs: getGlyphs(unicode),
   };
 }
 
-export function formatPromptLabel(state: State, theme: Theme): string {
-  switch (state) {
-    case "submit": {
-      return formatLabel("done", theme, "success", true);
-    }
-    case "cancel": {
-      return formatLabel("warn", theme, "warn", true);
-    }
-    case "error": {
-      return formatLabel("error", theme, "error", true);
-    }
-    case "validating": {
-      return formatLabel("wait", theme, "muted", true);
-    }
-    default: {
-      return theme.enabled
-        ? `\x1B[7m${theme.bold(" ask ")}\x1B[27m`
-        : formatLabel("ask", theme, "brand", true);
-    }
+function formatPromptLabel(state: State, theme: Theme): string {
+  const entry = PROMPT_STATE_LABELS[state];
+  if (entry) {
+    return formatLogLabel(entry[0], (t) => theme.bold(theme[entry[1]](t)));
   }
+
+  return theme.enabled
+    ? inverse(theme.bold(" ask "))
+    : formatLogLabel("ask", (t) => theme.bold(theme.brand(t)));
 }
 
-export function renderPlaceholderWithCursor(
-  placeholder: string,
-  theme: Theme,
+export function renderInputLine(
+  input: {
+    readonly state: State;
+    readonly userInput: string;
+    readonly userInputWithCursor: string;
+  },
+  { theme, glyphs }: RenderStyle,
+  placeholder?: string,
 ): string {
-  if (!placeholder) {
-    return "";
-  }
-  if (!theme.enabled) {
-    return placeholder;
-  }
-  const [first, ...rest] = placeholder;
+  const cue =
+    input.state === "error" ? theme.error(glyphs.sep) : theme.bold(glyphs.sep);
+  if (!input.userInput && placeholder) {
+    if (!theme.enabled) {
+      return `${cue} ${placeholder}`;
+    }
+    const [first, ...rest] = placeholder;
 
-  return `\x1B[7m${first}\x1B[27m${theme.dim(rest.join(""))}`;
+    return `${cue} ${inverse(first)}${theme.dim(rest.join(""))}`;
+  }
+
+  return `${cue} ${input.userInputWithCursor}`;
 }
 
-export function renderCollapsed(
-  state: "submit" | "cancel",
+export function renderRadioOption(
+  opt: PromptOption,
+  active: boolean,
+  { theme, glyphs }: RenderStyle,
+): string {
+  const label = optionLabel(opt);
+  if (opt.disabled) {
+    return `${faint(theme, glyphs.radioInactive)} ${faint(theme, label)}${opt.hint ? `  ${faint(theme, opt.hint)}` : ""}`;
+  }
+  if (active) {
+    return `${theme.bold(glyphs.radioActive)} ${theme.bold(label)}${opt.hint ? `  ${theme.muted(opt.hint)}` : ""}`;
+  }
+
+  return `${faint(theme, glyphs.radioInactive)} ${theme.muted(label)}`;
+}
+
+export function renderCheckOption(
+  opt: PromptOption,
+  active: boolean,
+  selected: boolean,
+  { theme, glyphs }: RenderStyle,
+): string {
+  const label = optionLabel(opt);
+  if (opt.disabled) {
+    return `${faint(theme, glyphs.checkUnselected)} ${faint(theme, label)}${opt.hint ? `  ${faint(theme, opt.hint)}` : ""}`;
+  }
+  const icon = selected
+    ? theme.success(glyphs.checkSelected)
+    : active
+      ? theme.bold(glyphs.checkUnselected)
+      : faint(theme, glyphs.checkUnselected);
+  const textLabel = active
+    ? theme.bold(label)
+    : selected
+      ? label
+      : theme.muted(label);
+  const hint = active && opt.hint ? `  ${theme.muted(opt.hint)}` : "";
+
+  return `${icon} ${textLabel}${hint}`;
+}
+
+export function renderPromptFrame(
+  instance: { readonly state: State; readonly error?: string },
   message: string,
-  summary: string,
   style: RenderStyle,
+  submitSummary: () => string,
+  bodyLines: () => readonly string[],
+  footer?: string,
 ): string {
-  const { theme, sep, faint } = style;
-  const label = formatPromptLabel(state, theme);
-  const title = state === "cancel" ? theme.muted(message) : message;
-  const value =
-    summary.length > 0 ? ` ${faint(sep)} ${theme.muted(summary)}` : "";
+  const { theme, glyphs } = style;
+  const label = formatPromptLabel(instance.state, theme);
 
-  return `${label} ${title}${value}`;
-}
+  if (instance.state === "submit" || instance.state === "cancel") {
+    const isCancel = instance.state === "cancel";
+    const summary = isCancel ? "cancelled" : submitSummary();
+    const title = isCancel ? theme.muted(message) : message;
+    const value = summary
+      ? ` ${faint(theme, glyphs.sep)} ${theme.muted(summary)}`
+      : "";
 
-export function renderActiveFrame(params: {
-  readonly state: State;
-  readonly message: string;
-  readonly bodyLines: readonly string[];
-  readonly error?: string;
-  readonly footer?: string;
-  readonly style: RenderStyle;
-}): string {
-  const { state, message, bodyLines, error, footer, style } = params;
-  const { theme, rail, errorRail, faint } = style;
-  const label = formatPromptLabel(state, theme);
-  const prefix = state === "error" ? errorRail : rail;
+    return `${label} ${title}${value}`;
+  }
+
+  const rail = `${LOG_GUTTER}${faint(theme, glyphs.bar)} `;
+  const errorRail = `${LOG_GUTTER}${theme.error(glyphs.bar)} `;
+  const prefix = instance.state === "error" ? errorRail : rail;
   const lines = [
     `${label} ${theme.bold(message)}`,
-    ...bodyLines.map((line) => `${prefix}${line}`),
+    ...bodyLines().map((line) => `${prefix}${line}`),
   ];
 
-  if (state === "validating") {
-    lines.push(`${rail}${faint("Validating...")}`);
-  } else if (state === "error" && error) {
-    lines.push(`${errorRail}${theme.error(error)}`);
+  if (instance.state === "validating") {
+    lines.push(`${rail}${faint(theme, "Validating...")}`);
+  } else if (instance.state === "error" && instance.error) {
+    lines.push(`${errorRail}${theme.error(instance.error)}`);
   } else if (footer) {
-    lines.push(`${rail}${faint(footer)}`);
+    lines.push(`${rail}${faint(theme, footer)}`);
   }
 
   return lines.join("\n");
 }
 
-export function renderOptionWindow<T>(params: {
-  readonly items: readonly T[];
-  readonly cursor: number;
-  readonly maxItems?: number;
-  readonly style: RenderStyle;
-  readonly renderItem: (item: T, index: number) => string;
-}): string[] {
-  const { items, cursor, style, renderItem } = params;
-  const maxItems = Math.max(1, params.maxItems ?? 8);
-
+export function renderOptionWindow<T>(
+  items: readonly T[],
+  cursor: number,
+  maxItemsOpt: number | undefined,
+  { theme, glyphs }: RenderStyle,
+  renderItem: (item: T, index: number) => string,
+): string[] {
+  const maxItems = Math.max(1, maxItemsOpt ?? 8);
   if (items.length <= maxItems) {
-    return items.map((item, i) => renderItem(item, i));
+    return items.map(renderItem);
   }
 
-  const half = Math.floor(maxItems / 2);
-  let start = Math.max(0, cursor - half);
-  if (start + maxItems > items.length) {
-    start = Math.max(0, items.length - maxItems);
-  }
+  const start = Math.max(
+    0,
+    Math.min(cursor - Math.floor(maxItems / 2), items.length - maxItems),
+  );
   const end = Math.min(items.length, start + maxItems);
   const lines: string[] = [];
 
   if (start > 0) {
-    lines.push(style.faint(style.ellipsis));
+    lines.push(faint(theme, glyphs.ellipsis));
   }
   for (let i = start; i < end; i++) {
     lines.push(renderItem(items[i], i));
   }
   if (end < items.length) {
-    lines.push(style.faint(style.ellipsis));
+    lines.push(faint(theme, glyphs.ellipsis));
   }
 
   return lines;

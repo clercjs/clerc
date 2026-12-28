@@ -12,37 +12,27 @@ import { cli, createMemoryTerminal } from "clerc";
 export { createMemoryTerminal };
 export type { MemoryTerminal, MemoryTerminalOptions };
 
-export function createTestBaseCli<
+const TEST_CLI_DEFAULTS = {
+  name: "test",
+  description: "Test CLI",
+  version: "1.0.0",
+} as const;
+
+export const createTestCli = <
   const Use extends readonly Middleware<any, any>[] = readonly [],
   const F extends FlagsInput = {},
->(options: CliWithDefaultOptions<Use, F>): Cli;
-export function createTestBaseCli<
+>(
+  options?: CliWithDefaultOptions<Use, F> | CliOptions<Use, F>,
+): Cli => cli({ ...TEST_CLI_DEFAULTS, ...options } as CliOptions<Use, F>);
+
+export const createTestBaseCli = <
   const Use extends readonly Middleware<any, any>[] = readonly [],
   const F extends FlagsInput = {},
->(options?: CliOptions<Use, F>): Cli;
-export function createTestBaseCli(options?: Record<string, any>): Cli {
-  return cli({
-    name: "test",
-    description: "Test CLI",
-    version: "1.0.0",
+>(
+  options?: CliWithDefaultOptions<Use, F> | CliOptions<Use, F>,
+): Cli =>
+  cli({
+    ...TEST_CLI_DEFAULTS,
     help: false,
     ...options,
-  });
-}
-
-export function createTestCli<
-  const Use extends readonly Middleware<any, any>[] = readonly [],
-  const F extends FlagsInput = {},
->(options: CliWithDefaultOptions<Use, F>): Cli;
-export function createTestCli<
-  const Use extends readonly Middleware<any, any>[] = readonly [],
-  const F extends FlagsInput = {},
->(options?: CliOptions<Use, F>): Cli;
-export function createTestCli(options?: Record<string, any>): Cli {
-  return cli({
-    name: "test",
-    description: "Test CLI",
-    version: "1.0.0",
-    ...options,
-  });
-}
+  } as CliOptions<Use, F>);
