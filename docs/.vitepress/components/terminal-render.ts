@@ -65,7 +65,7 @@ function ansiClass(
   dim: boolean,
   underline: boolean,
 ): string | undefined {
-  if (underline && bold) {
+  if (underline && (bold || dim)) {
     return "t-heading";
   }
   if (fg === "magenta") {

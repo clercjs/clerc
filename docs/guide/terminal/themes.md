@@ -32,21 +32,21 @@ const app = cli({
 
 ## Theme Tokens
 
-| Token          | Default style       | Used for                                      |
-| -------------- | ------------------- | --------------------------------------------- |
-| `brand`        | `["bold", "cyan"]`  | CLI / command title, `step` label, spinners.  |
-| `heading`      | `["bold", "green"]` | Help section headings (`Usage:`, `Options:`). |
-| `command`      | `["bold", "cyan"]`  | Command names and argument tokens.            |
-| `flag`         | `["bold", "cyan"]`  | Flag names (`-p`, `--port`).                  |
-| `placeholder`  | `"cyan"`            | Value placeholders (`<number>`, `<env>`).     |
-| `muted`        | `"gray"`            | Metadata tags, punctuation, secondary text.   |
-| `error`        | `["bold", "red"]`   | Error labels and diagnostics.                 |
-| `warn`         | `"yellow"`          | Deprecation tags and warning labels.          |
-| `success`      | `"green"`           | Success labels.                               |
-| `info`         | `"blue"`            | Info labels.                                  |
-| `accent`       | `"cyan"`            | Diagnostic tips and highlighted commands.     |
-| `code`         | `"bold"`            | Inline code spans.                            |
-| `bold` / `dim` | `"bold"` / `"dim"`  | General emphasis and subtle chrome.           |
+| Token          | Default style          | Used for                                     |
+| -------------- | ---------------------- | -------------------------------------------- |
+| `brand`        | `["bold", "cyan"]`     | CLI / command title, `step` label, spinners. |
+| `heading`      | `["dim", "underline"]` | Help section headings (`USAGE`, `OPTIONS`).  |
+| `command`      | `"bold"`               | Command names and argument tokens.           |
+| `flag`         | `"bold"`               | Flag names (`-p`, `--port`).                 |
+| `placeholder`  | `"cyan"`               | Value placeholders (`<number>`, `<env>`).    |
+| `muted`        | `"gray"`               | Metadata tags, punctuation, secondary text.  |
+| `error`        | `["bold", "red"]`      | Error labels and diagnostics.                |
+| `warn`         | `"yellow"`             | Deprecation tags and warning labels.         |
+| `success`      | `"green"`              | Success labels.                              |
+| `info`         | `"blue"`               | Info labels.                                 |
+| `accent`       | `"cyan"`               | Diagnostic tips and highlighted commands.    |
+| `code`         | `"bold"`               | Inline code spans.                           |
+| `bold` / `dim` | `"bold"` / `"dim"`     | General emphasis and subtle chrome.          |
 
 Colors respect `NO_COLOR`, `FORCE_COLOR`, `CI`, and TTY detection automatically.
 

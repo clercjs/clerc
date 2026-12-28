@@ -1249,8 +1249,9 @@ span {
   font-weight: 600;
 }
 .t-heading {
-  color: var(--clerc-term-green);
-  font-weight: 600;
+  color: var(--clerc-term-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .t-muted {
   color: var(--clerc-term-muted);

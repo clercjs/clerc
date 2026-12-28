@@ -32,21 +32,21 @@ const app = cli({
 
 ## 主题 Token 一览
 
-| Token          | 默认样式            | 用途                                        |
-| -------------- | ------------------- | ------------------------------------------- |
-| `brand`        | `["bold", "cyan"]`  | CLI / 命令标题、`step` 日志标签与 Spinner。 |
-| `heading`      | `["bold", "green"]` | 帮助区块标题（`Usage:`、`Options:` 等）。   |
-| `command`      | `["bold", "cyan"]`  | 命令名与位置参数 token。                    |
-| `flag`         | `["bold", "cyan"]`  | 选项名（`-p`、`--port`）。                  |
-| `placeholder`  | `"cyan"`            | 值占位符（`<number>`、`<env>`）。           |
-| `muted`        | `"gray"`            | 元数据标签、分隔符与次要文本。              |
-| `error`        | `["bold", "red"]`   | 错误标签与诊断标题。                        |
-| `warn`         | `"yellow"`          | 弃用标签与警告提示。                        |
-| `success`      | `"green"`           | 成功标签。                                  |
-| `info`         | `"blue"`            | 信息标签。                                  |
-| `accent`       | `"cyan"`            | 诊断 `tip` 提示与高亮命令。                 |
-| `code`         | `"bold"`            | 行内代码片段。                              |
-| `bold` / `dim` | `"bold"` / `"dim"`  | 常规加粗与弱化修饰。                        |
+| Token          | 默认样式               | 用途                                        |
+| -------------- | ---------------------- | ------------------------------------------- |
+| `brand`        | `["bold", "cyan"]`     | CLI / 命令标题、`step` 日志标签与 Spinner。 |
+| `heading`      | `["dim", "underline"]` | 帮助区块标题（`USAGE`、`OPTIONS` 等）。     |
+| `command`      | `"bold"`               | 命令名与位置参数 token。                    |
+| `flag`         | `"bold"`               | 选项名（`-p`、`--port`）。                  |
+| `placeholder`  | `"cyan"`               | 值占位符（`<number>`、`<env>`）。           |
+| `muted`        | `"gray"`               | 元数据标签、分隔符与次要文本。              |
+| `error`        | `["bold", "red"]`      | 错误标签与诊断标题。                        |
+| `warn`         | `"yellow"`             | 弃用标签与警告提示。                        |
+| `success`      | `"green"`              | 成功标签。                                  |
+| `info`         | `"blue"`               | 信息标签。                                  |
+| `accent`       | `"cyan"`               | 诊断 `tip` 提示与高亮命令。                 |
+| `code`         | `"bold"`               | 行内代码片段。                              |
+| `bold` / `dim` | `"bold"` / `"dim"`     | 常规加粗与弱化修饰。                        |
 
 颜色输出自动遵循 `NO_COLOR`、`FORCE_COLOR`、`CI` 与 TTY 检测。
 
