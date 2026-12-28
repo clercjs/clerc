@@ -27,9 +27,9 @@ export type Theme = {
 
 export const defaultThemeStyles: ThemeStyleMap = {
   brand: ["bold", "cyan"],
-  heading: ["bold", "green"],
-  command: ["bold", "cyan"],
-  flag: ["bold", "cyan"],
+  heading: ["dim", "underline"],
+  command: "bold",
+  flag: "bold",
   placeholder: "cyan",
   muted: "gray",
   error: ["bold", "red"],
