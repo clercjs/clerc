@@ -22,8 +22,9 @@ export default so1ve(
   {
     files: [
       "packages/clerc/src/**",
-      "packages/logger/src/**",
+      "packages/terminal/src/**",
       "packages/theme/src/**",
+      "packages/ui/src/**",
     ],
     rules: {
       "no-restricted-imports": ["error", "clerc"],

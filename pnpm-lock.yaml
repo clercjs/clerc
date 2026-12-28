@@ -283,6 +283,9 @@ importers:
       '@clerc/plugin-update-notifier':
         specifier: workspace:*
         version: link:packages/plugin-update-notifier
+      '@clerc/terminal':
+        specifier: workspace:*
+        version: link:packages/terminal
       '@clerc/test-utils':
         specifier: workspace:*
         version: link:packages/test-utils
@@ -361,6 +364,9 @@ importers:
 
   packages/clerc:
     dependencies:
+      '@clerc/terminal':
+        specifier: workspace:*
+        version: link:../terminal
       '@clerc/theme':
         specifier: workspace:*
         version: link:../theme
@@ -424,6 +430,8 @@ importers:
         specifier: workspace:*
         version: link:../clerc
 
+  packages/terminal: {}
+
   packages/test-utils:
     dependencies:
       clerc:
@@ -437,6 +445,9 @@ importers:
       '@clack/core':
         specifier: catalog:cli
         version: 1.6.0
+      '@clerc/terminal':
+        specifier: workspace:*
+        version: link:../terminal
       '@clerc/theme':
         specifier: workspace:*
         version: link:../theme
@@ -2727,6 +2738,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
