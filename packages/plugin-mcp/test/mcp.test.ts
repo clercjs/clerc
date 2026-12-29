@@ -600,6 +600,29 @@ describe("@clerc/plugin-mcp", () => {
         },
       ]);
     });
+
+    it("keeps surrogate pairs intact when truncating output", () => {
+      const result = (stdout: string, maxOutput: number) =>
+        textOf(toToolResult({ stdout, stderr: "", exitCode: 0 }, maxOutput));
+      const marker = (count: number) =>
+        `\n\n[... ${count} characters truncated, narrow the command to see more ...]\n\n`;
+
+      expect(result("ab😀😀😀cd😀😀ef", 6)).toBe(`ab${marker(12)}ef`);
+      expect(result("ab😀cdefghi", 6)).toBe(`ab${marker(6)}ghi`);
+      expect(result("abcdef😀xy", 6)).toBe(`abc${marker(5)}xy`);
+      expect(result("a😀bcdef😀z", 6)).toBe(`a😀${marker(5)}😀z`);
+      expect(result("abc😀", 5)).toBe("abc😀");
+      expect(result("abcdefghi", 5)).toBe(`ab${marker(5)}hi`);
+      expect(result("abcdef", 0)).toBe(`${marker(6)}abcdef`);
+      expect(result("abcdef", -2)).toBe(`abcde${marker(8)}bcdef`);
+
+      const head = "a".repeat(500_000);
+      const tail = "z".repeat(500_000);
+
+      expect(result(`${head}!${tail}`, 1_000_000)).toBe(
+        `${head}${marker(1)}${tail}`,
+      );
+    });
   });
 
   describe("spawn & in-memory server", () => {
