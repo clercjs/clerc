@@ -68,8 +68,23 @@ function truncate(text: string, max: number): string {
     return text;
   }
   const half = Math.floor(max / 2);
+  const head = text.slice(0, half);
+  const tail = text.slice(-half);
+  const safeHead =
+    (text.codePointAt(half - 1) ?? 0) > 0xffff ? head.slice(0, -1) : head;
+  const safeTail =
+    (text.codePointAt(text.length - half - 1) ?? 0) > 0xffff
+      ? tail.slice(1)
+      : tail;
+  const omitted =
+    text.length -
+    half * 2 +
+    head.length -
+    safeHead.length +
+    tail.length -
+    safeTail.length;
 
-  return `${text.slice(0, half)}\n\n[... ${text.length - half * 2} characters truncated, narrow the command to see more ...]\n\n${text.slice(-half)}`;
+  return `${safeHead}\n\n[... ${omitted} characters truncated, narrow the command to see more ...]\n\n${safeTail}`;
 }
 
 export function toToolResult(
